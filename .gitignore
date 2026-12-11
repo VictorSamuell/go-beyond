@@ -1,0 +1,13 @@
+node_modules/
+dist/
+public/ocr/
+test-results/
+.venv-ocr/
+.models/
+.runtime/
+__pycache__/
+*.pyc
+*.log
+.env
+.env.*
+!.env.example

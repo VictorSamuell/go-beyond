@@ -1,0 +1,4 @@
+.ocr-controls{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px;padding-top:4px;border-top:1px solid #e5eaf3}
+.ocr-review{color:#80552a;background:#fff5e8;border:1px solid #f4dfc3;border-radius:6px;padding:10px;font-size:11px;line-height:1.6}
+.ocr-controls select{font-size:11px}
+@media(max-width:760px){.ocr-controls select{font-size:14px}.ocr-controls{gap:8px}}
