@@ -1,0 +1,8 @@
+paddleocr[doc-parser]==3.8.0
+paddlex==3.8.0
+transformers==5.27.0
+accelerate==1.16.0
+numpy==2.3.5
+fastapi==0.167.0
+uvicorn==0.56.0
+python-multipart==0.0.34
