@@ -58,9 +58,17 @@ async def local_only(request: Request, call_next):
 def installed_engines():
     return [engine for engine in ('paddleocr', 'paddleocr-vl') if (ROOT / '.models' / f'{engine}.ready').exists()]
 
+def vision_ready():
+    from .vision import REVISION
+    try:
+        return (ROOT / '.models' / 'vision.ready').read_text(encoding='utf-8').strip() == REVISION
+    except OSError:
+        return False
+
 @app.get('/api/ocr/health')
 def health():
     return {'status': 'ready', 'engines': installed_engines(), 'defaultEngine': 'paddleocr-vl',
+            'visionReady': vision_ready(),
             'loadedEngine': manager.engine, 'busy': manager.lock.locked(), 'idleUnloadSeconds': manager.idle_seconds,
             'localOnly': True}
 
@@ -90,9 +98,11 @@ async def recognize(request: Request, file: UploadFile = File(...), engine: str 
             raise HTTPException(400, 'Identificador inválido.')
         if request_id in jobs:
             raise HTTPException(409, 'Essa leitura já está em andamento.')
-    if engine not in ('paddleocr', 'paddleocr-vl') or rotation not in ('auto', '0', '90', '180', '270'):
+    if engine not in ('paddleocr', 'paddleocr-vl', 'vision') or rotation not in ('auto', '0', '90', '180', '270'):
         raise HTTPException(400, 'Leitor ou orientação inválidos.')
-    if engine not in installed_engines():
+    if engine == 'vision' and not vision_ready():
+        raise HTTPException(503, 'A descrição visual ainda não está preparada. Execute instalar-descricao.cmd.')
+    if engine != 'vision' and engine not in installed_engines():
         raise HTTPException(503, 'Os modelos deste leitor ainda não foram preparados. Execute instalar-leitores.cmd.')
     payload = await file.read(MAX_BYTES + 1)
     await file.close()

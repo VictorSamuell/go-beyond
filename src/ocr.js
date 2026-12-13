@@ -19,8 +19,8 @@ export async function recognizeDetailed(image, progress = () => {}, options = {}
     engine = status?.engines.includes(status.defaultEngine) ? status.defaultEngine : status?.engines.includes('paddleocr') ? 'paddleocr' : 'tesseract';
   }
   if (engine === 'tesseract') return { ...await recognizeInBrowser(image, progress, options), engine: 'tesseract' };
-  if (!['paddleocr', 'paddleocr-vl'].includes(engine)) throw new Error('Leitor inválido.');
-  progress(`${engineLabels[engine]}: lendo no seu computador. A primeira leitura carrega o modelo…`);
+  if (!['paddleocr', 'paddleocr-vl', 'vision'].includes(engine)) throw new Error('Leitor inválido.');
+  progress(engine === 'vision' ? 'Descrevendo a imagem neste computador. A primeira análise carrega o modelo…' : `${engineLabels[engine]}: lendo no seu computador. A primeira leitura carrega o modelo…`);
   const form = new FormData();
   const requestId = crypto.randomUUID();
   form.append('request_id', requestId);
@@ -43,7 +43,9 @@ export async function recognizeDetailed(image, progress = () => {}, options = {}
   }
   const result = await response.json().catch(() => null);
   if (!response.ok) throw new Error(result?.detail || 'Não foi possível executar o leitor local.');
-  if (typeof result?.text !== 'string') throw new Error('Resposta inválida do leitor local.');
+  if (engine === 'vision') {
+    if (typeof result?.description !== 'string' || !Array.isArray(result.tags) || !result.tags.every(tag => typeof tag === 'string')) throw new Error('Descrição visual inválida.');
+  } else if (typeof result?.text !== 'string') throw new Error('Resposta inválida do leitor local.');
   return result;
 }
 export async function releaseLocalReader() {
@@ -53,3 +55,4 @@ export async function releaseLocalReader() {
   return result;
 }
 export async function recognize(image, progress, options) { return (await recognizeDetailed(image, progress, options)).text; }
+export function describeImage(image, progress, options = {}) { return recognizeDetailed(image, progress, { ...options, engine: 'vision' }); }

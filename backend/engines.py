@@ -1,8 +1,11 @@
 import time
 
-ENGINES = ('paddleocr', 'paddleocr-vl')
+ENGINES = ('paddleocr', 'paddleocr-vl', 'vision')
 
 def load_engine(name):
+    if name == 'vision':
+        from .vision import VisionReader
+        return VisionReader()
     import torch
     from paddleocr import PaddleOCR, PaddleOCRVL
     from paddlex.inference import load_pipeline_config
@@ -24,6 +27,8 @@ def load_engine(name):
     raise ValueError('Leitor desconhecido.')
 
 def infer(pipeline, name, image, *, rotation='auto'):
+    if name == 'vision':
+        return pipeline.describe(image, rotation)
     import numpy as np
     from PIL import Image, ImageOps
     image = ImageOps.exif_transpose(image).convert('RGB')

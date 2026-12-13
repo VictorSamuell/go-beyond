@@ -1,6 +1,6 @@
 # Go Beyond
 
-Organizador gratuito de prints com interface em português. Importa PNG, JPG e WebP, lê texto em português e inglês no computador, sugere coleções por palavras-chave e permite pesquisar, editar, favoritar e exportar a biblioteca.
+Organizador gratuito de prints com interface em português. Importa PNG, JPG e WebP, extrai texto, descreve objetos e cenas no computador e permite pesquisar, editar, favoritar e exportar a biblioteca. A busca inclui descrições e etiquetas, mesmo quando a imagem não tem texto.
 
 ## Abrir no Windows
 
@@ -14,7 +14,7 @@ Os modelos são carregados somente ao ler uma imagem. Após **120 segundos sem l
 
 1. Clique em **Adicionar prints**, arraste imagens ou cole uma imagem com Ctrl+V fora dos campos de texto.
 2. Aguarde a leitura. O primeiro print leva mais tempo para preparar o leitor.
-3. Pesquise por palavras do print, título, nome do arquivo, coleção ou anotações. A busca ignora acentos e algumas palavras comuns; por exemplo, “aquele print sobre montar um PC”.
+3. Pesquise por palavras do print, descrição visual, etiquetas, título, nome do arquivo, coleção ou anotações. A busca ignora acentos e algumas palavras comuns; por exemplo, “aquele print sobre montar um PC” ou “mangueira transparente”.
 4. Abra um print para corrigir o título, texto e coleção ou escrever uma anotação.
 5. Use **Exportar backup** regularmente. O arquivo contém imagens, textos, favoritos e anotações. **Restaurar backup** acrescenta os prints que ainda não existem, sem substituir os atuais.
 
@@ -71,3 +71,20 @@ Durante a inferência, o worker usa os modelos em cache, modo offline das biblio
 
 Validação adicional: `.venv-ocr\Scripts\python.exe -m unittest backend.test_api backend.test_text_output`, `node tests/readers-browser.mjs` (interface com respostas controladas) e `node tests/local-service.mjs` (inferência real, liberação e encerramento; exige portas 5180/5182 livres). `node tests/run-browser.mjs` verifica o fluxo antigo com Tesseract em um perfil temporário na porta 5181. Nenhum desses testes acessa a biblioteca do seu perfil pessoal.
 
+## Descrição visual e busca por objetos
+
+A opção **Descrever novas imagens** cria automaticamente uma descrição curta em português e até 12 etiquetas. O OCR é salvo primeiro; se a análise visual falhar, a imagem e o texto continuam na biblioteca. Em lotes, todas as leituras OCR acontecem antes das descrições para reduzir a troca de modelos na GPU. Desmarque essa opção para importar apenas com OCR.
+
+Para imagens antigas, abra o detalhe, clique em **Descrever imagem**, revise os campos **Descrição visual** e **Etiquetas** e clique em **Salvar alterações**. Você pode escrever esses campos manualmente, cancelar uma análise e aplicar o título sugerido separadamente. A descrição não substitui o texto reconhecido nem suas anotações. Descrições e etiquetas são incluídas no backup; arquivos de backup antigos continuam aceitos.
+
+Instalação em outro PC: prepare os leitores com `instalar-leitores.cmd` e execute **instalar-descricao.cmd**. A instalação baixa os pesos oficiais do [Qwen3-VL-4B-Instruct](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct), sob licença Apache 2.0, e verifica os hashes SHA-256 dos pesos. São aproximadamente 8,9 GB de pesos no disco, além do ambiente Python. A revisão está fixada em `backend/vision.py`. Não é preciso criar conta ou contratar API.
+
+Na GPU NVIDIA, o modelo usa quantização NF4 de 4 bits com bitsandbytes para reduzir o uso de memória. O caminho de CPU existe, mas usa float32, pode consumir mais de 16 GB de RAM e é bem mais lento. O teste local é feito na RTX 4060 de 8 GB. OCR e visão compartilham a mesma fila e somente um modelo fica carregado por vez. A liberação por inatividade, o botão de liberar memória, o cancelamento e o encerramento do app também se aplicam à visão.
+
+As imagens são enviadas somente ao serviço em `127.0.0.1`. Na inferência, os arquivos são carregados do disco com `local_files_only`, sem código remoto, sem kernels baixados automaticamente e com conexões Python externas bloqueadas. Apenas a instalação usa a internet para baixar pacotes e modelos.
+
+A identificação é uma sugestão e pode confundir objetos parecidos, cores ou detalhes. Não é um detector especializado com caixas, contagem ou medição confiável. A busca usa palavras dos campos e alguns termos relacionados (como PC/computador e mangueira/tubo); essas associações podem trazer resultados mais amplos. Não usa embeddings. Se a IA chamar o objeto pelo nome errado, corrija a descrição ou acrescente uma etiqueta para encontrá-lo com o termo desejado.
+
+Testes adicionais: `npm.cmd test`, `.venv-ocr\Scripts\python.exe -m unittest backend.test_vision`, `node tests/vision-browser.mjs` (respostas controladas, edição, backup, falhas e cancelamento) e `node tests/vision-local.mjs CAMINHO_DA_IMAGEM "consulta desejada"` (visão real offline, com navegador temporário; exige portas 5180/5182 livres). A preparação pode ser repetida sem internet com `.venv-ocr\Scripts\python.exe -m backend.prepare_vision --offline --image CAMINHO_DA_IMAGEM`.
+
+Durante a importação, **Pular descrição** interrompe a análise visual atual e as que ainda estão na fila. As imagens e os textos já salvos continuam na biblioteca. A primeira importação pode demorar enquanto o computador carrega os dois modelos em sequência.
