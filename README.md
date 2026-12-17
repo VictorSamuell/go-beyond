@@ -2,6 +2,13 @@
 
 Organizador gratuito de prints com interface em português. Importa PNG, JPG e WebP, extrai texto, descreve objetos e cenas no computador e permite pesquisar, editar, favoritar e exportar a biblioteca. A busca inclui descrições e etiquetas, mesmo quando a imagem não tem texto.
 
+## Duas edições
+
+- **Go Beyond Local** abre com `iniciar.cmd`, usa a biblioteca privada do navegador e a IA deste PC.
+- **Go Beyond Cloud** tem login, sincronização e IA por consumo. Teste a prévia com `iniciar-cloud.cmd` em [127.0.0.1:5184](http://127.0.0.1:5184). A prévia roda neste PC com SQLite e Qwen local e não usa sua conta AWS. Para encerrar, execute `parar-cloud.cmd`.
+
+Consulte o [guia da Cloud](CLOUD.md) para testar as contas, transferir dados de forma opcional e preparar a publicação. O restante deste guia descreve a edição Local.
+
 ## Abrir no Windows
 
 Clique duas vezes em `iniciar.cmd` nesta pasta e acesse **http://127.0.0.1:5180**. O iniciador abre o app e o serviço de leitura local. Mantenha o terminal aberto; **Ctrl+C**, fechar o terminal ou executar **parar.cmd** encerra os leitores junto com o aplicativo. Fechar somente a aba do navegador não encerra o servidor. Nada foi adicionado à inicialização do Windows.
@@ -70,6 +77,16 @@ O app usa `127.0.0.1:5180` e o serviço Python `127.0.0.1:5182`, sem exposição
 Durante a inferência, o worker usa os modelos em cache, modo offline das bibliotecas e bloqueio de conexões Python para fora do computador. Os arquivos temporários de leitura ficam em `.runtime` e são removidos ao concluir, falhar ou cancelar a requisição. Fechar abruptamente o app pode deixar um temporário nessa pasta. A biblioteca continua no IndexedDB, no endereço e perfil de navegador habituais.
 
 Validação adicional: `.venv-ocr\Scripts\python.exe -m unittest backend.test_api backend.test_text_output`, `node tests/readers-browser.mjs` (interface com respostas controladas) e `node tests/local-service.mjs` (inferência real, liberação e encerramento; exige portas 5180/5182 livres). `node tests/run-browser.mjs` verifica o fluxo antigo com Tesseract em um perfil temporário na porta 5181. Nenhum desses testes acessa a biblioteca do seu perfil pessoal.
+
+## Conversar com a biblioteca
+
+No topo da página, clique em **Conversar com a biblioteca**. Pergunte, por exemplo, “Quais peças de PC eu salvei e quanto custam juntas?” e depois “Qual delas é mais barata?”. A busca começa com todos os prints deste navegador, independentemente da coleção ou filtro aberto. Para imagens sem texto, use **Descrever pendentes** primeiro ou acrescente etiquetas.
+
+O navegador procura termos, variações e alguns sinônimos nos títulos, nomes dos arquivos, coleções, textos reconhecidos, descrições, etiquetas e anotações. Ele seleciona até seis trechos por pergunta (até 1.300 caracteres por print). A janela mostra a quantidade de resultados, os trechos enviados e a opção **Abrir print original**. A numeração das fontes vale para cada resposta. Sem correspondência, o chat pede outra palavra. Para perguntas gerais, os prints mais recentes têm preferência.
+
+O Qwen instalado recebe os trechos e até três trocas recentes pelo serviço local. Nenhuma imagem é enviada nessa consulta. Para analisar detalhes visuais, abra o original e use **Conversar com o print**. A busca por palavras pode deixar de fora resultados relevantes e os trechos podem estar incompletos. Confira referências, valores e cálculos antes de usar a resposta. **Limpar** ou fechar a janela descarta a conversa.
+
+Após atualizar, execute `npm.cmd run build` e reinicie pelo `iniciar.cmd`. O chat usa a mesma instalação da descrição visual. Para testar, use `npm.cmd test`, `.venv-ocr\Scripts\python.exe -m unittest backend.test_library_chat` e `node tests/library-chat-browser.mjs` (perfil temporário, respostas simuladas e porta 5181 livre).
 
 ## Conversar com um print
 
