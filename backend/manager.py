@@ -36,7 +36,7 @@ class EngineManager:
             self.log.close()
             self.log = None
 
-    async def recognize(self, path, engine, rotation):
+    async def recognize(self, path, engine, rotation, *, chat=None):
         # A new request may arrive while the idle timer is releasing the worker.
         # Wait for that cleanup; the lock also keeps all inference sequential.
         async with self.lock:
@@ -53,7 +53,7 @@ class EngineManager:
                         env={**os.environ, 'GO_BEYOND_WORKER_PARENT_PID': str(os.getpid()), 'PYTHONUTF8': '1'},
                         creationflags=0x08000000 if os.name == 'nt' else 0)
                     self.engine = engine
-                self.process.stdin.write((json.dumps({'path': str(path), 'rotation': rotation}) + '\n').encode())
+                self.process.stdin.write((json.dumps({'path': str(path), 'rotation': rotation, 'chat': chat}) + '\n').encode())
                 await self.process.stdin.drain()
                 async def result():
                     while True:

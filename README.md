@@ -71,6 +71,18 @@ Durante a inferência, o worker usa os modelos em cache, modo offline das biblio
 
 Validação adicional: `.venv-ocr\Scripts\python.exe -m unittest backend.test_api backend.test_text_output`, `node tests/readers-browser.mjs` (interface com respostas controladas) e `node tests/local-service.mjs` (inferência real, liberação e encerramento; exige portas 5180/5182 livres). `node tests/run-browser.mjs` verifica o fluxo antigo com Tesseract em um perfil temporário na porta 5181. Nenhum desses testes acessa a biblioteca do seu perfil pessoal.
 
+## Conversar com um print
+
+Abra um print e selecione **Conversar com o print**. Escreva uma pergunta e pressione **Enter** ou use uma das sugestões. **Shift+Enter** quebra a linha. Você pode pedir um resumo, tirar dúvidas de um exercício ou perguntar sobre um objeto numa foto sem texto. Use **Cancelar** para interromper uma resposta e **Limpar conversa** para começar de novo.
+
+A conversa usa o mesmo Qwen3-VL das descrições, mesmo com **Descrever novas imagens** desmarcado. Se já instalou a descrição visual, basta reiniciar o app após atualizar. O Qwen só roda quando solicitado. O primeiro pedido pode levar mais tempo para carregar o modelo. Cancelar uma geração também descarrega o modelo.
+
+Cada pergunta inclui a imagem atual, até os primeiros 4.000 caracteres do campo **Texto reconhecido** (inclusive correções em edição) e até três pares de perguntas e respostas recentes. A pergunta tem limite de 1.000 caracteres. Cada resposta anterior contribui com até 1.500 caracteres. O modelo pode errar, especialmente com contas e letras pequenas. Confira os dados na imagem. O chat não consulta outros prints, suas anotações nem a internet.
+
+Trocar entre **Detalhes** e a conversa mantém o histórico enquanto o print estiver aberto. Ao fechar o print ou recarregar a página, a conversa é descartada. Para guardar uma pergunta e a resposta, clique em **Adicionar às anotações** e depois em **Salvar alterações**. O trecho salvo entra na busca e nos backups junto com as anotações.
+
+Testes do chat após compilar o app: `.venv-ocr\Scripts\python.exe -m unittest backend.test_chat` e `node tests/chat-browser.mjs` (navegador temporário com respostas controladas na porta 5181).
+
 ## Descrição visual e busca por objetos
 
 A opção **Descrever novas imagens** cria automaticamente uma descrição curta em português e até 12 etiquetas. O OCR é salvo primeiro; se a análise visual falhar, a imagem e o texto continuam na biblioteca. Em lotes, todas as leituras OCR acontecem antes das descrições para reduzir a troca de modelos na GPU. Desmarque essa opção para importar apenas com OCR.

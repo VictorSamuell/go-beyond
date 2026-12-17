@@ -20,11 +20,13 @@ export async function recognizeDetailed(image, progress = () => {}, options = {}
   }
   if (engine === 'tesseract') return { ...await recognizeInBrowser(image, progress, options), engine: 'tesseract' };
   if (!['paddleocr', 'paddleocr-vl', 'vision'].includes(engine)) throw new Error('Leitor inválido.');
-  progress(engine === 'vision' ? 'Descrevendo a imagem neste computador. A primeira análise carrega o modelo…' : `${engineLabels[engine]}: lendo no seu computador. A primeira leitura carrega o modelo…`);
+  if (options.chat) progress('O Qwen está lendo o print e preparando a resposta…');
+  else progress(engine === 'vision' ? 'Descrevendo a imagem neste computador. A primeira análise carrega o modelo…' : `${engineLabels[engine]}: lendo no seu computador. A primeira leitura carrega o modelo…`);
   const form = new FormData();
   const requestId = crypto.randomUUID();
   form.append('request_id', requestId);
   form.append('file', image, 'print.png'); form.append('engine', engine); form.append('rotation', options.rotation || 'auto');
+  if (options.chat) form.append('chat', JSON.stringify(options.chat));
   const cancel = () => {
     const data = new FormData(); data.append('request_id', requestId);
     void fetch('/api/ocr/cancel', { method: 'POST', headers: { 'X-Go-Beyond': 'local' }, body: data, signal: AbortSignal.timeout(15000) }).catch(() => {});
@@ -37,13 +39,16 @@ export async function recognizeDetailed(image, progress = () => {}, options = {}
     response = await fetch('/api/ocr/recognize', { method: 'POST', headers: { 'X-Go-Beyond': 'local' }, body: form, signal });
   } catch (error) {
     if (options.signal?.aborted) throw new DOMException('Leitura cancelada.', 'AbortError');
+    if (options.chat) throw new Error(error.name === 'TimeoutError' ? 'O Qwen demorou demais. Tente uma pergunta mais curta.' : 'Serviço local indisponível. Abra iniciar.cmd e tente novamente.');
     throw new Error(error.name === 'TimeoutError' ? 'A leitura demorou demais. Tente outra imagem.' : 'O serviço local está desligado. Abra iniciar.cmd ou escolha o Leitor leve.');
   } finally {
     signal.removeEventListener('abort', cancel);
   }
   const result = await response.json().catch(() => null);
   if (!response.ok) throw new Error(result?.detail || 'Não foi possível executar o leitor local.');
-  if (engine === 'vision') {
+  if (options.chat) {
+    if (typeof result?.answer !== 'string' || !result.answer.trim()) throw new Error('Sem resposta do Qwen. Reinicie o app pelo iniciar.cmd.');
+  } else if (engine === 'vision') {
     if (typeof result?.description !== 'string' || !Array.isArray(result.tags) || !result.tags.every(tag => typeof tag === 'string')) throw new Error('Descrição visual inválida.');
   } else if (typeof result?.text !== 'string') throw new Error('Resposta inválida do leitor local.');
   return result;

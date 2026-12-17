@@ -1,4 +1,4 @@
-"""Offline image descriptions. No cloud API and no execution of image instructions."""
+"""Offline image descriptions and print chat. No cloud API and no execution of image instructions."""
 import json
 import re
 import time
@@ -54,20 +54,40 @@ class VisionReader:
             device_map=device, attn_implementation='sdpa', use_kernels=False, **quantization).eval()
 
     def describe(self, image, rotation='auto'):
+        return self._generate(image, rotation)
+
+    def answer(self, image, chat, rotation='auto'):
+        return self._generate(image, rotation, chat)
+
+    def _generate(self, image, rotation, chat=None):
         import torch
         from PIL import Image, ImageOps
         image = ImageOps.exif_transpose(image).convert('RGB')
         if rotation != 'auto':
             image = image.rotate(-int(rotation), expand=True, fillcolor='white')
-        image.thumbnail((768, 768), Image.Resampling.LANCZOS)
+        side = 1024 if chat else 768
+        image.thumbnail((side, side), Image.Resampling.LANCZOS)
         start = time.perf_counter()
-        messages = [{'role': 'user', 'content': [{'type': 'image', 'image': image}, {'type': 'text', 'text': PROMPT}]}]
+        if chat:
+            from .chat import chat_messages
+            messages = chat_messages(image, chat)
+        else:
+            messages = [{'role': 'user', 'content': [{'type': 'image', 'image': image}, {'type': 'text', 'text': PROMPT}]}]
         inputs = self.processor.apply_chat_template(messages, tokenize=True, add_generation_prompt=True,
             return_dict=True, return_tensors='pt').to(self.model.device)
+        if chat and inputs.input_ids.shape[1] > 8192:
+            raise ValueError('O contexto ficou grande demais. Limpe a conversa e tente uma pergunta menor.')
+        limit = 448 if chat else 320
         with torch.inference_mode():
-            output = self.model.generate(**inputs, max_new_tokens=320, do_sample=False, repetition_penalty=1.05)
+            output = self.model.generate(**inputs, max_new_tokens=limit, do_sample=False, repetition_penalty=1.05)
         raw = self.processor.batch_decode(output[:, inputs.input_ids.shape[1]:], skip_special_tokens=True)[0]
-        result = parse_description(raw)
+        if chat:
+            if not raw.strip():
+                raise ValueError('O modelo não respondeu. Tente reformular sua pergunta.')
+            result = {'answer': raw.strip(), 'engine': 'vision', 'model': MODEL_ID,
+                      'truncated': output.shape[1] - inputs.input_ids.shape[1] >= limit}
+        else:
+            result = parse_description(raw)
         result['seconds'] = round(time.perf_counter() - start, 2)
         return result
 

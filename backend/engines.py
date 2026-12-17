@@ -26,7 +26,11 @@ def load_engine(name):
                            use_layout_deform=True, use_queues=False)
     raise ValueError('Leitor desconhecido.')
 
-def infer(pipeline, name, image, *, rotation='auto'):
+def infer(pipeline, name, image, *, rotation='auto', chat=None):
+    if chat is not None:
+        if name != 'vision':
+            raise ValueError('A conversa requer o modelo de visão.')
+        return pipeline.answer(image, chat, rotation)
     if name == 'vision':
         return pipeline.describe(image, rotation)
     import numpy as np

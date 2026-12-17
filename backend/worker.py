@@ -18,7 +18,8 @@ def main():
             if pipeline is None:
                 pipeline = load_engine(sys.argv[1])
             with Image.open(request['path']) as image:
-                result = infer(pipeline, sys.argv[1], image, rotation=request.get('rotation', 'auto'))
+                result = infer(pipeline, sys.argv[1], image, rotation=request.get('rotation', 'auto'),
+                               chat=request.get('chat'))
             response = {'ok': True, 'result': result}
         except Exception as error:
             traceback.print_exc(file=sys.stderr)

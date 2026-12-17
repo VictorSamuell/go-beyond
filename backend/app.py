@@ -1,7 +1,6 @@
 import asyncio
 import contextlib
 import io
-import json
 import os
 import tempfile
 from uuid import UUID
@@ -14,6 +13,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from PIL import Image, UnidentifiedImageError
 
 from .environment import ROOT, RUNTIME, configure
+from .chat import PrintChat
 from .manager import EngineManager
 from .lifecycle import watch_parent
 
@@ -68,7 +68,7 @@ def vision_ready():
 @app.get('/api/ocr/health')
 def health():
     return {'status': 'ready', 'engines': installed_engines(), 'defaultEngine': 'paddleocr-vl',
-            'visionReady': vision_ready(),
+            'visionReady': vision_ready(), 'supportsChat': True,
             'loadedEngine': manager.engine, 'busy': manager.lock.locked(), 'idleUnloadSeconds': manager.idle_seconds,
             'localOnly': True}
 
@@ -90,7 +90,8 @@ async def cancel(request_id: str = Form(...)):
     return {'cancelled': task is not None}
 
 @app.post('/api/ocr/recognize')
-async def recognize(request: Request, file: UploadFile = File(...), engine: str = Form('paddleocr'), rotation: str = Form('auto'), request_id: str = Form('')):
+async def recognize(request: Request, file: UploadFile = File(...), engine: str = Form('paddleocr'), rotation: str = Form('auto'), request_id: str = Form(''),
+                    chat: str | None = Form(None)):
     if request_id:
         try:
             UUID(request_id)
@@ -100,6 +101,14 @@ async def recognize(request: Request, file: UploadFile = File(...), engine: str 
             raise HTTPException(409, 'Essa leitura já está em andamento.')
     if engine not in ('paddleocr', 'paddleocr-vl', 'vision') or rotation not in ('auto', '0', '90', '180', '270'):
         raise HTTPException(400, 'Leitor ou orientação inválidos.')
+    options = {}
+    if chat is not None:
+        if engine != 'vision' or len(chat) > 80000:
+            raise HTTPException(400, 'Conversa inválida para este leitor.')
+        try:
+            options['chat'] = PrintChat.model_validate_json(chat).model_dump()
+        except ValueError as error:
+            raise HTTPException(400, 'Confira a pergunta e o tamanho do histórico.') from error
     if engine == 'vision' and not vision_ready():
         raise HTTPException(503, 'A descrição visual ainda não está preparada. Execute instalar-descricao.cmd.')
     if engine != 'vision' and engine not in installed_engines():
@@ -122,7 +131,7 @@ async def recognize(request: Request, file: UploadFile = File(...), engine: str 
     try:
         with os.fdopen(descriptor, 'wb') as output:
             output.write(payload)
-        task = asyncio.create_task(manager.recognize(path, engine, rotation))
+        task = asyncio.create_task(manager.recognize(path, engine, rotation, **options))
         if request_id:
             jobs[request_id] = task
         while not task.done():
