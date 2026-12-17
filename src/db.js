@@ -20,5 +20,21 @@ async function transaction(mode, operation) {
 }
 export const all = () => transaction('readonly', store => store.getAll());
 export const save = item => transaction('readwrite', store => store.put(item));
+// Read and write in one transaction so a slow analysis cannot undo edits or deletions in another tab.
+export async function updateExisting(id, update) {
+  let saved;
+  await transaction('readwrite', store => {
+    const request = store.get(id);
+    request.onsuccess = () => {
+      const current = request.result;
+      if (!current) return;
+      const next = update(current);
+      if (next === current) return;
+      store.put(next);
+      saved = next;
+    };
+  });
+  return saved;
+}
 export const remove = id => transaction('readwrite', store => store.delete(id));
 export const saveMany = items => transaction('readwrite', store => { for (const item of items) store.put(item); });

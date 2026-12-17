@@ -3,7 +3,7 @@ import './ocr-controls.css';
 import './readers.css';
 import './vision.css';
 import * as db from './db.js';
-import { categories, categorize, score, titleFrom, digest, validateBackup, parseTags } from './library.js';
+import { categories, categorize, score, titleFrom, digest, validateBackup, parseTags, needsDescription, addDescription } from './library.js';
 import { recognizeDetailed, describeImage, localStatus, releaseLocalReader, preferredEngine, engineLabels } from './ocr.js';
 import { brand } from './brand.js';
 import { icon, logo } from './icons.js';
@@ -11,6 +11,7 @@ import { visualFields, bindVisualFields } from './vision-ui.js';
 
 const icons = { all: icon('library'), favorites: icon('star'), Tecnologia: icon('tech'), Estudos: icon('book'), Receitas: icon('recipe'), Compras: icon('bag'), Ideias: icon('bulb'), Outros: icon('folder') };
 const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+let visionReady = false, pendingDescriptions = [];
 let items = [], active = 'all', query = '', busy = false, selected, urls = [];
 const app = document.querySelector('#app');
 document.title = `${brand.name} — sua biblioteca de prints`;
@@ -31,6 +32,10 @@ app.innerHTML = `
     <button type="button" id="skip-descriptions" class="secondary" hidden>Pular descrições restantes</button>
     <section class="collection"><div class="collection-heading"><h2 id="collection-title">Todos os prints <span>0</span></h2><label class="sort-label">Ordenar <select id="sort" aria-label="Ordenar prints"><option value="new">Mais recentes</option><option value="old">Mais antigos</option><option value="title">Título A–Z</option></select></label></div>
     <label class="search">${icon('search')}<input id="search" type="search" placeholder="O que você quer encontrar?" aria-label="Buscar prints" autocomplete="off"><kbd>/</kbd></label><p class="search-tip">Busque texto, descrições e etiquetas. Ex.: “mangueira transparente” ou “receita de bolo”.</p>
+    <div id="batch-vision" hidden>
+      <div><strong id="pending-count"></strong><small>Somente nos resultados atuais. Seus títulos e etiquetas serão mantidos.</small></div>
+      <button type="button" id="describe-pending" class="secondary" aria-describedby="pending-count">${icon('image')} Descrever pendentes</button>
+    </div>
     <div id="grid" class="grid"></div></section>
     <footer><span>${logo} Salvar é só o começo.</span><span>${brand.name} · Biblioteca pessoal</span></footer>
   </main>
@@ -50,7 +55,9 @@ $('#reader-engine').onchange = event => { try { localStorage.setItem('go-beyond-
 async function updateReaderState() {
   const status = await localStatus();
   $('#reader-state').textContent = status?.engines.length ? `Automático: ${engineLabels[status.defaultEngine] || 'leitor local'}. Os modelos saem da memória após ${status.idleUnloadSeconds}s sem uso.` : 'Leitor leve disponível. Abra iniciar.cmd para usar os leitores locais.';
-  $('#release-reader').disabled = !status;
+  $('#release-reader').disabled = busy || !status;
+  visionReady = Boolean(status?.visionReady);
+  updateBatchAction();
   $('#vision-state').textContent = status?.visionReady ? 'Descrição e etiquetas em português, neste PC. Você pode revisar tudo.' : 'Descrição visual indisponível. Execute instalar-descricao.cmd e reinicie o app.';
 }
 $('#release-reader').onclick = async () => { try { await releaseLocalReader(); notice('Modelos descarregados. A memória será usada novamente na próxima leitura.'); } catch (error) { handle(error); } };
@@ -59,11 +66,16 @@ function notice(message, error = false) { $('#status').hidden = false; $('#statu
 function handle(error) { console.error(error); notice(error.message || 'Algo deu errado. Tente novamente.', true); }
 function lock(value) {
   busy = value;
-  for (const selector of ['#import', '#restore', '#export', '#reader-engine', '#release-reader', '#auto-describe']) $(selector).disabled = value;
+  for (const selector of ['#import', '#restore', '#export', '#reader-engine', '#release-reader', '#auto-describe', '#describe-pending']) $(selector).disabled = value;
   if (selected) for (const button of $('#detail').querySelectorAll('button')) button.disabled = value;
 }
 function navigation() {
   $('#navigation').innerHTML = [['all', 'Todos os prints'], ['favorites', 'Favoritos'], ...categories.map(c => [c, c])].map(([key, label], index) => `${index === 2 ? '<p class="nav-label categories-label">Coleções</p>' : ''}<button class="nav-item ${active === key ? 'active' : ''}" data-category="${key}" aria-pressed="${active === key}"><span class="nav-icon">${icons[key]}</span>${label}<span class="count">${items.filter(item => key === 'all' || (key === 'favorites' ? item.favorite : item.category === key)).length}</span></button>`).join('');
+}
+function updateBatchAction() {
+  const count = pendingDescriptions.length;
+  $('#batch-vision').hidden = !visionReady || count === 0;
+  $('#pending-count').textContent = count === 1 ? '1 print sem descrição' : `${count} prints sem descrição`;
 }
 function render() {
   navigation();
@@ -71,6 +83,8 @@ function render() {
   const filtered = items.filter(item => (active === 'all' || (active === 'favorites' ? item.favorite : item.category === active)) && score(item, query) > 0);
   const sort = $('#sort').value;
   filtered.sort((a, b) => (query ? score(b, query) - score(a, query) : 0) || (sort === 'title' ? a.title.localeCompare(b.title, 'pt-BR') : sort === 'old' ? a.createdAt.localeCompare(b.createdAt) : b.createdAt.localeCompare(a.createdAt)));
+  pendingDescriptions = filtered.filter(needsDescription);
+  updateBatchAction();
   $('#collection-title').innerHTML = `${active === 'all' ? 'Todos os prints' : active === 'favorites' ? 'Favoritos' : active} <span>${filtered.length}</span>`;
   if (!filtered.length) {
     $('#grid').innerHTML = `<div class="empty"><div class="empty-art" aria-hidden="true"><span class="empty-orbit"></span><span class="mini-bubble"></span><div class="empty-icon">${items.length ? icon('search') : icon('image')}</div></div><h3>${items.length ? 'Nenhum print por aqui' : 'Toda coleção começa com um print.'}</h3><p>${items.length ? 'Tente outras palavras ou escolha uma coleção diferente.' : 'Uma referência, uma receita, uma ideia para depois.<br>Adicione um print e deixe o texto fácil de encontrar.'}</p>${items.length ? '<button class="secondary" id="reset-search">Ver todos os prints</button>' : `<button class="text-button" id="first-import">Adicionar meu primeiro print ${icon('arrow')}</button>`}</div>`;
@@ -91,12 +105,64 @@ async function verifyImage(blob) {
   const pixels = bitmap.width * bitmap.height; bitmap.close();
   if (pixels > 40_000_000) throw new Error('Esta imagem é muito grande. Use uma versão com até 40 megapixels.');
 }
+async function describeQueue(queue, { isNew = false } = {}) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const skip = $('#skip-descriptions');
+  skip.hidden = !queue.length;
+  skip.disabled = false;
+  skip.textContent = isNew ? (queue.length > 1 ? 'Pular descrições restantes' : 'Pular descrição') : 'Parar lote';
+  skip.onclick = () => {
+    skip.disabled = true;
+    controller.abort();
+    notice('Interrompendo a análise…');
+  };
+  let saved = 0, failed = 0;
+  try {
+    for (const [index, item] of queue.entries()) {
+      if (signal.aborted) break;
+      try {
+        const progress = message => notice(`${index + 1}/${queue.length} · ${item.filename} · ${message} A imagem já está salva.`);
+        const result = await describeImage(item.blob, progress, { signal });
+        if (signal.aborted) break;
+        const updated = await db.updateExisting(item.id, current => addDescription(current, result, isNew));
+        if (updated) {
+          saved++;
+          const position = items.findIndex(entry => entry.id === item.id);
+          if (position !== -1) items[position] = updated;
+        }
+      } catch {
+        if (signal.aborted) break;
+        failed++;
+      }
+    }
+    if (queue.length) await refresh();
+    return { saved, failed, stopped: signal.aborted };
+  } finally {
+    skip.hidden = true;
+    skip.onclick = null;
+  }
+}
+async function describePending() {
+  if (busy || !pendingDescriptions.length) return;
+  lock(true);
+  try {
+    const queue = pendingDescriptions;
+    if (!(await localStatus())?.visionReady) {
+      notice('Descrição visual indisponível. Confira o serviço local e tente novamente.', true);
+      return;
+    }
+    const { saved, failed, stopped } = await describeQueue(queue);
+    const summary = saved === 1 ? '1 descrição salva.' : `${saved} descrições salvas.`;
+    const retry = failed ? ` Falhas: ${failed}. Tente novamente em Descrever pendentes.` : '';
+    notice(`${stopped ? 'Lote interrompido.' : 'Lote concluído.'} ${summary}${retry}`, failed > 0);
+  } finally { lock(false); }
+}
+$('#describe-pending').onclick = () => void describePending().catch(handle);
 async function importFiles(files) {
   if (busy || !files.length) return;
   lock(true);
-  let added = 0, duplicates = 0, failedOcr = 0, failedVision = 0; const errors = [], visualQueue = [];
-  const controller = new AbortController();
-  const skip = $('#skip-descriptions');
+  let added = 0, duplicates = 0, failedOcr = 0; const errors = [], visualQueue = [];
   try {
     const describeNew = $('#auto-describe').checked && (await localStatus())?.visionReady;
     for (const file of files) {
@@ -114,23 +180,11 @@ async function importFiles(files) {
       } catch (error) { errors.push(`${file.name}: ${error.message}`); }
     }
     // Finish OCR first, then describe the batch: only one GPU model is loaded.
-    skip.hidden = visualQueue.length === 0;
-    skip.textContent = visualQueue.length > 1 ? 'Pular descrições restantes' : 'Pular descrição';
-    skip.onclick = () => controller.abort();
-    for (const [index, item] of visualQueue.entries()) {
-      if (controller.signal.aborted) break;
-      try {
-        const result = await describeImage(item.blob, message => notice(`${index + 1}/${visualQueue.length} · ${item.filename} · ${message} A imagem já está salva.`), { signal: controller.signal });
-        if (controller.signal.aborted) break;
-        const updated = { ...item, description: result.description, tags: result.tags, vision: visionMetadata(result) };
-        if (!item.text.trim() && result.suggestedTitle && item.title === titleFrom('', item.filename)) updated.title = result.suggestedTitle;
-        await db.save(updated); items[items.findIndex(entry => entry.id === item.id)] = updated; render();
-      } catch { if (controller.signal.aborted) break; failedVision++; }
-    }
-    if (controller.signal.aborted) errors.push('Descrição interrompida. As imagens e os textos já salvos foram mantidos.');
+    const { failed: failedVision, stopped } = await describeQueue(visualQueue, { isNew: true });
+    if (stopped) errors.push('Descrição interrompida. As imagens e os textos já salvos foram mantidos.');
     notice(`${added} print(s) adicionado(s).${duplicates ? ` ${duplicates} repetido(s) ignorado(s).` : ''}${failedOcr ? ` ${failedOcr} salvo(s) sem leitura: abra o print para tentar novamente ou anotar.` : ''}${failedVision ? ` ${failedVision} sem descrição visual: abra a imagem e tente Descrever imagem.` : ''}${errors.length ? ` ${errors.join(' ')}` : ''}`, errors.length > 0 || failedOcr > 0 || failedVision > 0);
     if (added && navigator.storage?.persist) void navigator.storage.persist().catch(() => {});
-  } finally { skip.hidden = true; skip.onclick = null; lock(false); $('#files').value = ''; }
+  } finally { lock(false); $('#files').value = ''; }
 }
 $('#navigation').addEventListener('click', event => { const button = event.target.closest('[data-category]'); if (button) { active = button.dataset.category; render(); } });
 $('#search').addEventListener('input', event => { query = event.target.value; render(); });

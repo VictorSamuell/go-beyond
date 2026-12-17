@@ -75,7 +75,11 @@ Validação adicional: `.venv-ocr\Scripts\python.exe -m unittest backend.test_ap
 
 A opção **Descrever novas imagens** cria automaticamente uma descrição curta em português e até 12 etiquetas. O OCR é salvo primeiro; se a análise visual falhar, a imagem e o texto continuam na biblioteca. Em lotes, todas as leituras OCR acontecem antes das descrições para reduzir a troca de modelos na GPU. Desmarque essa opção para importar apenas com OCR.
 
-Para imagens antigas, abra o detalhe, clique em **Descrever imagem**, revise os campos **Descrição visual** e **Etiquetas** e clique em **Salvar alterações**. Você pode escrever esses campos manualmente, cancelar uma análise e aplicar o título sugerido separadamente. A descrição não substitui o texto reconhecido nem suas anotações. Descrições e etiquetas são incluídas no backup; arquivos de backup antigos continuam aceitos.
+Para descrever imagens antigas em lote, abra **Todos os prints** ou limite os resultados por coleção, favoritos ou busca. Quando o serviço de descrição estiver disponível, **Descrever pendentes** aparece abaixo da busca com a quantidade de prints sem descrição. O lote usa os resultados do momento do clique, mesmo com **Descrever novas imagens** desmarcado. Ele só usa o modelo de visão, preserva títulos, textos e anotações e acrescenta etiquetas até o limite de 12, mantendo as existentes.
+
+Cada resultado é salvo assim que fica pronto. Use **Parar lote** para interromper a análise atual e a fila. Depois, clique em **Descrever pendentes** para tentar novamente os itens sem descrição, inclusive os que falharam. O processamento em lote começa apenas quando você clica.
+
+Para descrever um print individualmente, abra o detalhe, clique em **Descrever imagem**, revise os campos **Descrição visual** e **Etiquetas** e clique em **Salvar alterações**. Você pode escrever esses campos manualmente, cancelar uma análise e aplicar o título sugerido separadamente. A descrição não substitui o texto reconhecido nem suas anotações. Descrições e etiquetas são incluídas no backup; arquivos de backup antigos continuam aceitos.
 
 Instalação em outro PC: prepare os leitores com `instalar-leitores.cmd` e execute **instalar-descricao.cmd**. A instalação baixa os pesos oficiais do [Qwen3-VL-4B-Instruct](https://huggingface.co/Qwen/Qwen3-VL-4B-Instruct), sob licença Apache 2.0, e verifica os hashes SHA-256 dos pesos. São aproximadamente 8,9 GB de pesos no disco, além do ambiente Python. A revisão está fixada em `backend/vision.py`. Não é preciso criar conta ou contratar API.
 

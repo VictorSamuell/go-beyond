@@ -35,6 +35,28 @@ export function titleFrom(text, filename) {
 export function parseTags(value) {
   return [...new Set(value.split(/[,;\n]/).map(tag => tag.trim().slice(0, 60)).filter(Boolean))].slice(0, 12);
 }
+export const needsDescription = item => !item.description?.trim();
+
+export function addDescription(item, result, isNew = false) {
+  if (!needsDescription(item)) return item;
+  const { description, tags, suggestedTitle, ...vision } = result;
+  if (!description.trim()) throw new Error('A descrição está vazia.');
+  const merged = [...(item.tags || [])];
+  const known = new Set(merged.map(normalize));
+  for (const tag of tags) {
+    if (merged.length >= 12) break;
+    if (!known.has(normalize(tag))) {
+      merged.push(tag);
+      known.add(normalize(tag));
+    }
+  }
+  const updated = { ...item, description: description.trim(), tags: merged, vision };
+  if (isNew && !item.text.trim() && suggestedTitle && item.title === titleFrom('', item.filename)) {
+    updated.title = suggestedTitle;
+  }
+  return updated;
+}
+
 export async function digest(blob) {
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())), byte => byte.toString(16).padStart(2, '0')).join('');
 }

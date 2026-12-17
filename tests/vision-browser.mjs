@@ -9,14 +9,14 @@ const vision = { description: 'Um rolo de mangueira transparente sobre fundo cla
 try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1100 }, acceptDownloads: true });
   const page = await context.newPage();
-  const errors = [], calls = []; let pending, cancelled = false, failure = false, hold = false;
+  const errors = [], calls = []; let pending, cancelled = false, failure = false, hold = false, holdAfter = 0;
   page.on('pageerror', e => errors.push(e.message));
   await page.route('**/api/ocr/health', route => route.fulfill({ json: { status: 'ready', engines: ['paddleocr'], defaultEngine: 'paddleocr', visionReady: true, idleUnloadSeconds: 120 } }));
   await page.route('**/api/ocr/cancel', async route => { cancelled = true; await pending?.abort().catch(() => {}); await route.fulfill({ json: { cancelled: true } }); });
   await page.route('**/api/ocr/recognize', route => {
     const visual = route.request().postDataBuffer().toString().includes('\r\nvision\r\n');
     calls.push(visual ? 'vision' : 'ocr');
-    if (visual && hold) { pending = route; return; }
+    if (visual && (hold || calls.length === holdAfter)) { pending = route; return; }
     if (visual && failure) return route.fulfill({ status: 503, json: { detail: 'Modelo indisponível no teste.' } });
     return route.fulfill({ json: visual ? vision : { text: '', suggestedTitle: '', engine: 'paddleocr', needsReview: false } });
   });
@@ -62,7 +62,7 @@ try {
   await page.locator('#detail .close').click();
   pending = undefined; hold = true; cancelled = false;
   await page.getByRole('searchbox').fill('');
-  const files = await page.evaluate(() => [101, 102].map(size => {
+  const [extraImage, ...files] = await page.evaluate(() => [103, 101, 102].map(size => {
     const canvas = document.createElement('canvas'); canvas.width = canvas.height = size;
     return canvas.toDataURL().split(',')[1];
   }));
@@ -77,6 +77,74 @@ try {
   await page.reload(); await expect(page.locator('.card')).toHaveCount(3);
   await page.locator('#auto-describe').uncheck(); await page.reload();
   await expect(page.locator('#auto-describe')).not.toBeChecked();
+  // Resume skipped descriptions from the current results, without repeating OCR.
+  const batch = page.getByRole('button', { name: 'Descrever pendentes' });
+  const search = page.getByRole('searchbox');
+  await expect(page.locator('#pending-count')).toHaveText('2 prints sem descrição');
+  await expect(batch).toBeVisible();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await search.fill('flexivel');
+  await expect(batch).toBeHidden();
+  await search.fill('foto 0');
+  await expect(page.locator('#pending-count')).toHaveText('1 print sem descrição');
+  await page.locator('.card-open').click();
+  await page.locator('[name=notes]').fill('Meu projeto');
+  await page.locator('[name=tags]').fill('jardim');
+  await page.locator('[name=text]').fill('OCR corrigido');
+  await page.getByRole('button', { name: 'Salvar alterações' }).click();
+  await expect(page.locator('#detail')).toBeHidden();
+  hold = false; failure = true;
+  const start = calls.length;
+  await batch.click();
+  await expect(page.locator('#status')).toContainText('Falhas: 1');
+  await expect(batch).toBeEnabled();
+  assert.deepEqual(calls.slice(start), ['vision']);
+  failure = false; pending = undefined; cancelled = false;
+  await search.fill('');
+  await page.locator('#sort').selectOption('title');
+  holdAfter = calls.length + 2;
+  await batch.click();
+  await expect.poll(() => Boolean(pending)).toBe(true);
+  await expect(page.locator('#status')).toContainText('2/2');
+  await page.getByRole('button', { name: 'Parar lote' }).click();
+  await expect.poll(() => cancelled).toBe(true);
+  await expect(page.locator('#status')).toContainText('Lote interrompido. 1 descrição salva.');
+  await page.reload();
+  await expect(page.locator('#pending-count')).toHaveText('1 print sem descrição');
+  await search.fill('jardim transparente');
+  await expect(page.locator('.card h3')).toHaveText('foto-0');
+  await page.locator('.card-open').click();
+  await expect(page.locator('[name=notes]')).toHaveValue('Meu projeto');
+  await expect(page.locator('[name=text]')).toHaveValue('OCR corrigido');
+  await page.locator('#detail .close').click();
+  await search.fill('');
+  holdAfter = 0;
+  await batch.click();
+  await expect(page.locator('#status')).toContainText('Lote concluído. 1 descrição salva.');
+  await expect(batch).toBeHidden();
+  assert.deepEqual(calls.slice(start), ['vision', 'vision', 'vision', 'vision']);
+  await search.fill('tubo flexivel');
+  await expect(page.locator('.card')).toHaveCount(1);
+  await expect(page.locator('.card p')).toHaveText('Tubo enrolado sobre fundo claro.');
+  // A change made in another tab during inference must win over a late result.
+  await search.fill('');
+  await page.locator('#files').setInputFiles({ name: 'nova.png', mimeType: 'image/png', buffer: Buffer.from(extraImage, 'base64') });
+  await expect(batch).toBeEnabled();
+  pending = undefined; hold = true;
+  await batch.click();
+  await expect.poll(() => Boolean(pending)).toBe(true);
+  const editor = await context.newPage();
+  await editor.goto('http://127.0.0.1:5181');
+  await editor.getByRole('button', { name: 'Abrir nova' }).click();
+  await editor.locator('textarea[name=description]').fill('Descrição feita em outra aba');
+  await editor.getByRole('button', { name: 'Salvar alterações' }).click();
+  await expect(editor.locator('#status')).toHaveText('Alterações salvas.');
+  await editor.close();
+  await pending.fulfill({ json: vision });
+  await expect(page.locator('#status')).toContainText('Lote concluído.');
+  await expect(batch).toBeHidden();
+  await search.fill('outra aba');
+  await expect(page.locator('.card h3')).toHaveText('nova');
   // Restore the actual exported visual fields in a separate, empty profile.
   const restored = await browser.newContext(); const other = await restored.newPage();
   await other.goto('http://127.0.0.1:5181'); await other.locator('#backup-file').setInputFiles('test-results/vision-backup.json');
@@ -84,5 +152,5 @@ try {
   await other.getByRole('searchbox').fill('tubo flexivel'); await expect(other.locator('.card')).toHaveCount(1);
   await other.locator('.card-open').click(); await expect(other.locator('textarea[name=description]')).toHaveValue('Tubo enrolado sobre fundo claro.');
   assert.deepEqual(errors, []);
-  console.log('OK: descrição automática, busca sem OCR, edição, persistência, backup/restauração, falha, cancelamento e mobile.');
+  console.log('OK: descrição automática, busca sem OCR, edição, persistência, backup/restauração, falha, cancelamento, retomada em lote, edição simultânea, filtros e mobile.');
 } finally { await browser.close(); await new Promise(resolve => server.httpServer.close(resolve)); }
