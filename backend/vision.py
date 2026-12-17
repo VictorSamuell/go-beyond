@@ -62,11 +62,12 @@ class VisionReader:
     def _generate(self, image, rotation, chat=None):
         import torch
         from PIL import Image, ImageOps
-        image = ImageOps.exif_transpose(image).convert('RGB')
-        if rotation != 'auto':
-            image = image.rotate(-int(rotation), expand=True, fillcolor='white')
-        side = 1024 if chat else 768
-        image.thumbnail((side, side), Image.Resampling.LANCZOS)
+        if image is not None:
+            image = ImageOps.exif_transpose(image).convert('RGB')
+            if rotation != 'auto':
+                image = image.rotate(-int(rotation), expand=True, fillcolor='white')
+            side = 1024 if chat else 768
+            image.thumbnail((side, side), Image.Resampling.LANCZOS)
         start = time.perf_counter()
         if chat:
             from .chat import chat_messages

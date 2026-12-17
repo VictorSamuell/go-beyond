@@ -13,7 +13,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from PIL import Image, UnidentifiedImageError
 
 from .environment import ROOT, RUNTIME, configure
-from .chat import PrintChat
+from .chat import LibraryChat, PrintChat
 from .manager import EngineManager
 from .lifecycle import watch_parent
 
@@ -68,7 +68,7 @@ def vision_ready():
 @app.get('/api/ocr/health')
 def health():
     return {'status': 'ready', 'engines': installed_engines(), 'defaultEngine': 'paddleocr-vl',
-            'visionReady': vision_ready(), 'supportsChat': True,
+            'visionReady': vision_ready(), 'supportsChat': True, 'supportsLibraryChat': True,
             'loadedEngine': manager.engine, 'busy': manager.lock.locked(), 'idleUnloadSeconds': manager.idle_seconds,
             'localOnly': True}
 
@@ -89,16 +89,24 @@ async def cancel(request_id: str = Form(...)):
             await task
     return {'cancelled': task is not None}
 
+@app.post('/api/ocr/library-chat')
+async def library_chat(request: Request, chat: str = Form(...), request_id: str = Form(...)):
+    if not vision_ready():
+        raise HTTPException(503, 'O Qwen local não está preparado. Execute instalar-descricao.cmd.')
+    try:
+        if len(chat) > 100000:
+            raise ValueError()
+        data = LibraryChat.model_validate_json(chat)
+        if not len(data.sources) <= data.matches <= data.total:
+            raise ValueError()
+    except ValueError as error:
+        raise HTTPException(400, 'Confira a pergunta e os trechos da biblioteca.') from error
+    return await run_job(request, request_id, None, 'vision', 'auto', chat=data.model_dump())
+
+
 @app.post('/api/ocr/recognize')
 async def recognize(request: Request, file: UploadFile = File(...), engine: str = Form('paddleocr'), rotation: str = Form('auto'), request_id: str = Form(''),
                     chat: str | None = Form(None)):
-    if request_id:
-        try:
-            UUID(request_id)
-        except ValueError:
-            raise HTTPException(400, 'Identificador inválido.')
-        if request_id in jobs:
-            raise HTTPException(409, 'Essa leitura já está em andamento.')
     if engine not in ('paddleocr', 'paddleocr-vl', 'vision') or rotation not in ('auto', '0', '90', '180', '270'):
         raise HTTPException(400, 'Leitor ou orientação inválidos.')
     options = {}
@@ -127,11 +135,24 @@ async def recognize(request: Request, file: UploadFile = File(...), engine: str 
     RUNTIME.mkdir(exist_ok=True)
     descriptor, filename = tempfile.mkstemp(prefix='ocr-', suffix='.image', dir=RUNTIME)
     path = Path(filename)
-    task = None
     try:
         with os.fdopen(descriptor, 'wb') as output:
             output.write(payload)
-        task = asyncio.create_task(manager.recognize(path, engine, rotation, **options))
+        return await run_job(request, request_id, path, engine, rotation, **options)
+    finally:
+        path.unlink(missing_ok=True)
+
+
+async def run_job(request, request_id, path, engine, rotation, **options):
+    if request_id:
+        try:
+            UUID(request_id)
+        except ValueError:
+            raise HTTPException(400, 'Identificador inválido.')
+        if request_id in jobs:
+            raise HTTPException(409, 'Essa leitura já está em andamento.')
+    task = asyncio.create_task(manager.recognize(path, engine, rotation, **options))
+    try:
         if request_id:
             jobs[request_id] = task
         while not task.done():
@@ -154,4 +175,3 @@ async def recognize(request: Request, file: UploadFile = File(...), engine: str 
             with contextlib.suppress(asyncio.CancelledError):
                 await task
         jobs.pop(request_id, None)
-        path.unlink(missing_ok=True)

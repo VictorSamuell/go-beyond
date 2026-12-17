@@ -23,10 +23,20 @@ export async function recognizeDetailed(image, progress = () => {}, options = {}
   if (options.chat) progress('O Qwen está lendo o print e preparando a resposta…');
   else progress(engine === 'vision' ? 'Descrevendo a imagem neste computador. A primeira análise carrega o modelo…' : `${engineLabels[engine]}: lendo no seu computador. A primeira leitura carrega o modelo…`);
   const form = new FormData();
-  const requestId = crypto.randomUUID();
-  form.append('request_id', requestId);
   form.append('file', image, 'print.png'); form.append('engine', engine); form.append('rotation', options.rotation || 'auto');
   if (options.chat) form.append('chat', JSON.stringify(options.chat));
+  return sendRequest('/api/ocr/recognize', form, engine, options);
+}
+
+export function askLibrary(chat, signal) {
+  const form = new FormData();
+  form.append('chat', JSON.stringify(chat));
+  return sendRequest('/api/ocr/library-chat', form, 'vision', { chat, signal });
+}
+
+async function sendRequest(endpoint, form, engine, options) {
+  const requestId = crypto.randomUUID();
+  form.append('request_id', requestId);
   const cancel = () => {
     const data = new FormData(); data.append('request_id', requestId);
     void fetch('/api/ocr/cancel', { method: 'POST', headers: { 'X-Go-Beyond': 'local' }, body: data, signal: AbortSignal.timeout(15000) }).catch(() => {});
@@ -36,7 +46,7 @@ export async function recognizeDetailed(image, progress = () => {}, options = {}
   signal.addEventListener('abort', cancel, { once: true });
   let response;
   try {
-    response = await fetch('/api/ocr/recognize', { method: 'POST', headers: { 'X-Go-Beyond': 'local' }, body: form, signal });
+    response = await fetch(endpoint, { method: 'POST', headers: { 'X-Go-Beyond': 'local' }, body: form, signal });
   } catch (error) {
     if (options.signal?.aborted) throw new DOMException('Leitura cancelada.', 'AbortError');
     if (options.chat) throw new Error(error.name === 'TimeoutError' ? 'O Qwen demorou demais. Tente uma pergunta mais curta.' : 'Serviço local indisponível. Abra iniciar.cmd e tente novamente.');
