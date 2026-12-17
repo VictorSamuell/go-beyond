@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-cloud/
 public/ocr/
 test-results/
 .venv-ocr/

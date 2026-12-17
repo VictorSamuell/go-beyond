@@ -1,4 +1,5 @@
 import './beyond.css';
+import { cloud } from './edition.js';
 import './ocr-controls.css';
 import './readers.css';
 import './vision.css';
@@ -7,6 +8,7 @@ import { categories, categorize, score, titleFrom, digest, validateBackup, parse
 import { recognizeDetailed, describeImage, localStatus, releaseLocalReader, preferredEngine, engineLabels } from './ocr.js';
 import { brand } from './brand.js';
 import { icon, logo } from './icons.js';
+import { bindLibraryChat } from './library-chat.js';
 import { chatPanel, bindChat } from './chat.js';
 import { visualFields, bindVisualFields } from './vision-ui.js';
 
@@ -15,7 +17,7 @@ const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;
 let visionReady = false, pendingDescriptions = [];
 let items = [], active = 'all', query = '', busy = false, selected, urls = [];
 const app = document.querySelector('#app');
-document.title = `${brand.name} — sua biblioteca de prints`;
+document.title = `${brand.name} ${cloud ? 'Cloud' : 'Local'} — sua biblioteca de prints`;
 app.innerHTML = `
   <aside class="sidebar">
     <a class="brand" href="/" aria-label="${brand.name}, início">${logo}<span>${brand.wordmark}<span class="brand-dot">.</span></span></a>
@@ -24,9 +26,10 @@ app.innerHTML = `
     <div class="sidebar-bottom"><div class="privacy-note">${icon('lock')}<div><strong>Seu espaço, de verdade.</strong><p>Salvo neste navegador.<br>Gratuito e sem conta.</p></div></div><div class="backup-actions"><button id="export" class="quiet">${icon('download')} Exportar backup</button><button id="restore" class="quiet">${icon('upload')} Restaurar backup</button></div><small>Guarde um backup antes de limpar os dados do navegador.</small></div>
   </aside>
   <main>
-    <header class="topbar"><div class="breadcrumb">Meu espaço <span>/</span> <strong>Biblioteca</strong></div><span class="local-badge"><i></i> Local e gratuito</span></header>
+    <header class="topbar"><div class="breadcrumb">Meu espaço <span>/</span> <strong>Biblioteca</strong></div><div class="library-tools"><span class="local-badge"><i></i> ${cloud ? 'Cloud' : 'Local e gratuito'}</span><button id="open-library-chat" class="primary">${icon('chat')} Conversar com a biblioteca</button></div></header>
+    ${cloud ? `<div class="cloud-panel"><strong>Go Beyond Cloud</strong><span id="cloud-quota">Conectando…</span><button id="sync" class="text-button">${icon('refresh')} Sincronizar</button><button id="logout" class="secondary">Sair</button></div>` : ''}
     <section class="heading"><div class="hero-art" aria-hidden="true"><div class="ribbon ribbon-one"></div><div class="ribbon ribbon-two"></div><div class="bubble bubble-large"></div><div class="bubble bubble-small"></div><div class="bubble bubble-tiny"></div><span class="orbital-line"></span></div><div class="hero-copy"><p class="eyebrow"><span></span> UM LUGAR PARA IR ALÉM</p><h1>Boas ideias<br>merecem <span>ir além.</span></h1><p>Salve o que te inspira.<br>Encontre quando precisar.</p><span class="hero-caption">Seus prints. Novas possibilidades.</span></div></section>
-    <section class="dropzone" id="dropzone" aria-label="Importar prints"><div class="upload-icon">${icon('upload')}</div><div><strong>Do seu print para a sua biblioteca.</strong><p>Arraste imagens ou cole com <kbd>Ctrl</kbd> + <kbd>V</kbd></p><small>PNG, JPG ou WebP · até 20 MB por imagem</small></div><button class="primary" id="import">${icon('plus')} Adicionar prints</button></section>
+    <section class="dropzone" id="dropzone" aria-label="Importar prints"><div class="upload-icon">${icon('upload')}</div><div><strong>Do seu print para a sua biblioteca.</strong><p>Arraste imagens ou cole com <kbd>Ctrl</kbd> + <kbd>V</kbd></p><small>PNG, JPG ou WebP · até ${cloud ? 3 : 20} MB por imagem</small></div><button class="primary" id="import">${icon('plus')} Adicionar prints</button></section>
     <section class="reader-bar" aria-label="Leitor de imagens"><label>Leitor<select id="reader-engine"><option value="auto">Automático</option><option value="paddleocr">PaddleOCR</option><option value="paddleocr-vl">PaddleOCR-VL</option><option value="tesseract">Leitor leve (navegador)</option></select></label><span id="reader-state">Verificando os leitores locais…</span><button id="release-reader" class="text-button">Liberar memória da IA</button></section>
     <section class="vision-bar" aria-label="Análise visual automática"><label><input id="auto-describe" type="checkbox" checked>Descrever novas imagens</label><span id="vision-state">Verificando a descrição visual local…</span></section>
     <div id="status" class="status" role="status" aria-live="polite" hidden></div>
@@ -42,19 +45,55 @@ app.innerHTML = `
   </main>
   <input id="files" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden>
   <input id="backup-file" type="file" accept="application/json,.json" hidden>
+  <dialog id="library-chat" aria-label="Conversar com a biblioteca"></dialog>
   <dialog id="detail" aria-label="Editar print"></dialog>
   <dialog id="confirm-delete"><form method="dialog"><h2>Excluir este print?</h2><p>O print e suas anotações serão removidos da biblioteca.</p><div class="actions"><button value="cancel" class="secondary">Cancelar</button><button value="delete" class="danger">Excluir print</button></div></form></dialog>
   <dialog id="compare" class="compare-dialog" aria-label="Comparar leitores"></dialog>
 `;
 const $ = selector => document.querySelector(selector);
+if (cloud) {
+  $('.privacy-note p').textContent = cloud.preview ? 'Conta de teste neste PC. Sem custos de AWS.' : 'Salvo na sua conta AWS. IA cobrada por uso.';
+  $('.sidebar-bottom>small').textContent = 'Restaurar um backup envia seus prints para esta conta.';
+  $('.vision-bar').insertAdjacentHTML('afterbegin', '<label><input type="checkbox" id="auto-ocr">Extrair texto</label>');
+  $('#logout').onclick = () => void cloud.logout();
+  $('#sync').onclick = () => void syncLibrary(true);
+  // Let the file chooser dispatch its change event before a focus sync locks uploads.
+  let syncTimer;
+  window.addEventListener('focus', () => {
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => void syncLibrary(false), 500);
+  });
+}
+async function syncLibrary(manual) {
+  if (busy || document.querySelector('dialog[open]')) return;
+  try {
+    lock(true);
+    await refresh();
+    await updateReaderState();
+    if (manual) notice('Biblioteca sincronizada.');
+  } catch (error) { handle(error); }
+  finally { lock(false); }
+}
 function ocrMetadata({ text, suggestedTitle, ...metadata }) { return metadata; }
 function visionMetadata({ description, tags, suggestedTitle, ...metadata }) { return metadata; }
-try { $('#auto-describe').checked = localStorage.getItem('go-beyond-auto-describe') !== '0'; } catch { /* Optional preference. */ }
-$('#auto-describe').onchange = event => { try { localStorage.setItem('go-beyond-auto-describe', event.target.checked ? '1' : '0'); } catch { /* Optional preference. */ } };
+$('#auto-describe').checked = !cloud;
+if (!cloud) {
+  try { $('#auto-describe').checked = localStorage.getItem('go-beyond-auto-describe') !== '0'; } catch { /* Optional preference. */ }
+  $('#auto-describe').onchange = event => { try { localStorage.setItem('go-beyond-auto-describe', event.target.checked ? '1' : '0'); } catch { /* Optional preference. */ } };
+}
 $('#reader-engine').value = Object.hasOwn(engineLabels, preferredEngine()) ? preferredEngine() : 'auto';
 $('#reader-engine').onchange = event => { try { localStorage.setItem('go-beyond-reader', event.target.value); } catch { /* Private profiles may deny persistence. */ } };
 async function updateReaderState() {
   const status = await localStatus();
+  if (cloud) {
+    if (status?.user) $('.workspace small').textContent = status.user;
+    visionReady = Boolean(status?.ready);
+    updateBatchAction();
+    $('#vision-state').textContent = !visionReady ? 'Qwen indisponível. Confira o limite e a configuração da IA.' :
+      (cloud.preview ? 'IA local de teste. ' : 'Bedrock por consumo. Cancelar pode gerar cobrança. ') +
+      'Cada descrição, leitura de texto ou pergunta usa uma chamada. Selecione o que fazer ao importar.';
+    return;
+  }
   $('#reader-state').textContent = status?.engines.length ? `Automático: ${engineLabels[status.defaultEngine] || 'leitor local'}. Os modelos saem da memória após ${status.idleUnloadSeconds}s sem uso.` : 'Leitor leve disponível. Abra iniciar.cmd para usar os leitores locais.';
   $('#release-reader').disabled = busy || !status;
   visionReady = Boolean(status?.visionReady);
@@ -62,14 +101,24 @@ async function updateReaderState() {
   $('#vision-state').textContent = status?.visionReady ? 'Descrição e etiquetas em português, neste PC. Você pode revisar tudo.' : 'Descrição visual indisponível. Execute instalar-descricao.cmd e reinicie o app.';
 }
 $('#release-reader').onclick = async () => { try { await releaseLocalReader(); notice('Modelos descarregados. A memória será usada novamente na próxima leitura.'); } catch (error) { handle(error); } };
-void updateReaderState();
+if (!cloud) void updateReaderState();
 function notice(message, error = false) { $('#status').hidden = false; $('#status').textContent = message; $('#status').classList.toggle('error', error); }
 function handle(error) { console.error(error); notice(error.message || 'Algo deu errado. Tente novamente.', true); }
 function lock(value) {
   busy = value;
-  for (const selector of ['#import', '#restore', '#export', '#reader-engine', '#release-reader', '#auto-describe', '#describe-pending']) $(selector).disabled = value;
+  if (cloud) $('#sync').disabled = $('#logout').disabled = $('#auto-ocr').disabled = value;
+  for (const selector of ['#import', '#restore', '#export', '#reader-engine', '#release-reader', '#auto-describe', '#describe-pending', '#open-library-chat']) $(selector).disabled = value;
   if (selected) for (const button of $('#detail').querySelectorAll('button')) button.disabled = value;
 }
+bindLibraryChat({
+  getItems: () => items,
+  openPrint(id) {
+    if (busy || !items.some(item => item.id === id)) return false;
+    openDetail(id);
+    return true;
+  },
+  lock,
+});
 function navigation() {
   $('#navigation').innerHTML = [['all', 'Todos os prints'], ['favorites', 'Favoritos'], ...categories.map(c => [c, c])].map(([key, label], index) => `${index === 2 ? '<p class="nav-label categories-label">Coleções</p>' : ''}<button class="nav-item ${active === key ? 'active' : ''}" data-category="${key}" aria-pressed="${active === key}"><span class="nav-icon">${icons[key]}</span>${label}<span class="count">${items.filter(item => key === 'all' || (key === 'favorites' ? item.favorite : item.category === key)).length}</span></button>`).join('');
 }
@@ -94,13 +143,15 @@ function render() {
     return;
   }
   $('#grid').innerHTML = filtered.map(item => {
-    const url = URL.createObjectURL(item.blob); urls.push(url);
+    const url = cloud ? item.thumbnail : URL.createObjectURL(item.blob);
+    if (!cloud) urls.push(url);
     return `<article class="card"><button class="card-open" data-open="${item.id}" aria-label="Abrir ${escape(item.title)}"><div class="card-image"><img src="${url}" alt="${escape(item.title)}" loading="lazy"></div><div class="card-body"><span class="tag">${icons[item.category]} ${item.category}</span><h3>${escape(item.title)}</h3><p>${escape((item.notes || item.description || item.text || 'Sem descrição. Abra a imagem para descrevê-la.').slice(0, 110))}</p><small>${new Date(item.createdAt).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' })}${item.ocrStatus === 'error' ? ' · Leitura pendente' : ''}</small></div></button><button class="favorite ${item.favorite ? 'is-favorite' : ''}" data-favorite="${item.id}" aria-label="${item.favorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}" aria-pressed="${item.favorite}">${icon('star')}</button></article>`;
   }).join('');
 }
 async function refresh() { items = await db.all(); render(); }
 async function verifyImage(blob) {
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(blob.type)) throw new Error('Use imagens PNG, JPG ou WebP.');
+  if (cloud && blob.size > 3 * 1024 * 1024) throw new Error('A Cloud aceita até 3 MB por imagem.');
   if (blob.size > 20 * 1024 * 1024) throw new Error('Cada imagem pode ter no máximo 20 MB.');
   const bitmap = await createImageBitmap(blob);
   const pixels = bitmap.width * bitmap.height; bitmap.close();
@@ -124,9 +175,9 @@ async function describeQueue(queue, { isNew = false } = {}) {
       if (signal.aborted) break;
       try {
         const progress = message => notice(`${index + 1}/${queue.length} · ${item.filename} · ${message} A imagem já está salva.`);
-        const result = await describeImage(item.blob, progress, { signal });
+        const result = await describeImage(await db.original(item), progress, { signal });
         if (signal.aborted) break;
-        const updated = await db.updateExisting(item.id, current => addDescription(current, result, isNew));
+        const updated = await db.updateExisting(item.id, current => addDescription(current, result, isNew), item);
         if (updated) {
           saved++;
           const position = items.findIndex(entry => entry.id === item.id);
@@ -149,8 +200,11 @@ async function describePending() {
   lock(true);
   try {
     const queue = pendingDescriptions;
-    if (!(await localStatus())?.visionReady) {
-      notice('Descrição visual indisponível. Confira o serviço local e tente novamente.', true);
+    const status = await localStatus();
+    if (cloud && !cloud.preview && queue.length > 1 &&
+        !window.confirm(`Descrever ${queue.length} prints usa até ${queue.length} chamadas pagas à AWS. Continuar?`)) return;
+    if (!status?.visionReady) {
+      notice('Descrição visual indisponível. Confira o serviço e tente novamente.', true);
       return;
     }
     const { saved, failed, stopped } = await describeQueue(queue);
@@ -173,8 +227,10 @@ async function importFiles(files) {
         const id = await digest(file);
         if (items.some(item => item.id === id)) { duplicates++; continue; }
         let text = '', ocrStatus = 'done', reading;
-        try { reading = await recognizeDetailed(file, message => notice(`${file.name}: ${message}`)); text = reading.text; }
-        catch { ocrStatus = 'error'; failedOcr++; }
+        if (!cloud || $('#auto-ocr').checked) {
+          try { reading = await recognizeDetailed(file, message => notice(`${file.name}: ${message}`)); text = reading.text; }
+          catch { ocrStatus = 'error'; failedOcr++; }
+        }
         const item = { id, blob: file, filename: file.name, title: reading?.suggestedTitle || titleFrom(reading?.needsReview ? '' : text, file.name), text, notes: '', category: categorize(text), favorite: false, createdAt: new Date().toISOString(), ocrStatus, ocr: reading ? ocrMetadata(reading) : undefined };
         await db.save(item); items.push(item); added++; render();
         if (describeNew) visualQueue.push(item);
@@ -184,7 +240,7 @@ async function importFiles(files) {
     const { failed: failedVision, stopped } = await describeQueue(visualQueue, { isNew: true });
     if (stopped) errors.push('Descrição interrompida. As imagens e os textos já salvos foram mantidos.');
     notice(`${added} print(s) adicionado(s).${duplicates ? ` ${duplicates} repetido(s) ignorado(s).` : ''}${failedOcr ? ` ${failedOcr} salvo(s) sem leitura: abra o print para tentar novamente ou anotar.` : ''}${failedVision ? ` ${failedVision} sem descrição visual: abra a imagem e tente Descrever imagem.` : ''}${errors.length ? ` ${errors.join(' ')}` : ''}`, errors.length > 0 || failedOcr > 0 || failedVision > 0);
-    if (added && navigator.storage?.persist) void navigator.storage.persist().catch(() => {});
+    if (!cloud && added && navigator.storage?.persist) void navigator.storage.persist().catch(() => {});
   } finally { lock(false); $('#files').value = ''; }
 }
 $('#navigation').addEventListener('click', event => { const button = event.target.closest('[data-category]'); if (button) { active = button.dataset.category; render(); } });
@@ -193,11 +249,11 @@ $('#sort').addEventListener('change', render);
 $('#import').onclick = () => $('#files').click();
 $('#files').onchange = event => void importFiles([...event.target.files]).catch(handle);
 document.addEventListener('paste', event => {
-  if (event.target.closest('input, textarea, [contenteditable]') || $('#detail').open) return;
+  if (event.target.closest('input, textarea, [contenteditable]') || $('#detail').open || $('#library-chat').open) return;
   const files = [...event.clipboardData.files];
   if (files.length) { event.preventDefault(); void importFiles(files).catch(handle); }
 });
-document.addEventListener('keydown', event => { if (event.key === '/' && !event.target.closest('input,textarea,select') && !$('#detail').open) { event.preventDefault(); $('#search').focus(); } });
+document.addEventListener('keydown', event => { if (event.key === '/' && !event.target.closest('input,textarea,select') && !$('#detail').open && !$('#library-chat').open) { event.preventDefault(); $('#search').focus(); } });
 for (const name of ['dragenter', 'dragover']) $('#dropzone').addEventListener(name, event => { event.preventDefault(); $('#dropzone').classList.add('dragging'); });
 for (const name of ['dragleave', 'drop']) $('#dropzone').addEventListener(name, event => { event.preventDefault(); $('#dropzone').classList.remove('dragging'); });
 $('#dropzone').addEventListener('drop', event => void importFiles([...event.dataTransfer.files]).catch(handle));
@@ -213,12 +269,28 @@ $('#grid').addEventListener('click', async event => {
   } catch (error) { handle(error); }
 });
 let detailUrl;
-function openDetail(id) {
-  selected = items.find(item => item.id === id);
-  if (!selected) return;
-  const item = selected;
+async function openDetail(id) {
+  const entry = items.find(item => item.id === id);
+  if (!entry || busy) return;
+  let item = entry;
+  if (cloud) {
+    lock(true);
+    try { item = { ...entry, blob: await db.original(entry) }; }
+    catch (error) { handle(error); return; }
+    finally { lock(false); }
+  }
+  selected = item;
   detailUrl = URL.createObjectURL(item.blob);
   $('#detail').innerHTML = `<button class="close" aria-label="Fechar">${icon('close')}</button><div class="detail-layout"><div class="detail-image"><img src="${detailUrl}" alt="${escape(item.title)}"><a href="${detailUrl}" download="${escape(item.filename)}" class="secondary">${icon('download')} Baixar original</a></div><div class="detail-content">${chatPanel()}<form id="edit"><p class="eyebrow">SUA BIBLIOTECA, EM DETALHES</p><h2>Um print. Suas ideias.</h2><label>Título<input name="title" maxlength="160" required value="${escape(item.title)}"></label><label>Coleção<select name="category">${categories.map(c => `<option ${c === item.category ? 'selected' : ''}>${c}</option>`).join('')}</select></label><label>Suas anotações<textarea name="notes" rows="3" placeholder="O que você quer lembrar sobre este print?">${escape(item.notes)}</textarea></label>${visualFields(item, escape)}<label>Texto reconhecido<textarea name="text" rows="6" placeholder="Nenhum texto encontrado. Você pode escrever aqui.">${escape(item.text)}</textarea></label><p class="field-help">A leitura e a coleção sugerida podem errar. Você pode corrigir tudo aqui.</p><label>Leitor para esta imagem<select id="detail-engine"><option value="auto">Automático</option><option value="paddleocr">PaddleOCR</option><option value="paddleocr-vl">PaddleOCR-VL</option><option value="tesseract">Leitor leve (navegador)</option></select></label><p class="reader-feedback">Última leitura: ${escape(engineLabels[item.ocr?.engine] || 'Leitor leve')}</p><div class="ocr-controls"><label>Tipo de imagem<select id="ocr-mode"><option value="auto">Automático</option><option value="document">Documento / certificado</option><option value="print">Print / texto espalhado</option></select></label><label>Girar para leitura<select id="ocr-rotation"><option value="auto">Automático</option><option value="0">Manter orientação</option><option value="90">90° à direita</option><option value="180">180°</option><option value="270">90° à esquerda</option></select></label></div><p class="field-help">Fotos, letras pequenas, assinaturas e fórmulas podem precisar de revisão. A imagem original é preservada.</p>${item.ocr?.needsReview ? '<p class="ocr-review">Alguns trechos desta leitura precisam de revisão. Confira com a imagem.</p>' : ''}<p id="detail-status" role="status"></p><button type="button" id="retry" class="text-button">${icon('refresh')} Ler imagem novamente</button><button type="button" id="compare-readers" class="text-button">Comparar PaddleOCR e PaddleOCR-VL</button><div class="actions"><button type="button" class="danger-subtle" id="delete">Excluir</button><button type="submit" class="primary">Salvar alterações</button></div></form></div></div>`;
+  if (cloud) {
+    $('#detail-engine').closest('label').style.display = 'none';
+    $('#edit [name=notes]').maxLength = 12000;
+    $('#edit [name=text]').maxLength = 40000;
+    $('#edit [name=description]').placeholder = 'Descreva a imagem ou use o Qwen.';
+    $('#edit [name=text]').placeholder = 'Escreva aqui ou clique em Extrair texto.';
+    $('#retry').lastChild.textContent = ' Extrair texto · 1 chamada';
+  }
+  if (cloud) $('#detail .visual-section>p').textContent = 'Uma descrição usa uma chamada de IA. Revise e salve antes de fechar.';
   $('#detail').showModal();
   bindChat($('#detail'), item, lock);
   bindVisualFields({ item, lock, form: $('#edit'), onResult: result => { selected = { ...selected, vision: visionMetadata(result) }; } });
@@ -292,7 +364,7 @@ $('#detail').addEventListener('cancel', event => { if (busy) event.preventDefaul
 $('#detail').addEventListener('close', () => { if (detailUrl) URL.revokeObjectURL(detailUrl); selected = undefined; $('#detail').replaceChildren(); });
 $('#confirm-delete').addEventListener('close', async () => {
   if ($('#confirm-delete').returnValue !== 'delete' || !selected) return;
-  try { await db.remove(selected.id); $('#detail').close(); await refresh(); notice('Print excluído.'); } catch (error) { handle(error); }
+  try { await db.remove(selected.id, selected.version); $('#detail').close(); await refresh(); notice('Print excluído.'); } catch (error) { handle(error); }
 });
 function toDataUrl(blob) { return new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error('Não foi possível preparar o backup.')); reader.readAsDataURL(blob); }); }
 function download(blob, filename) { const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = filename; link.click(); setTimeout(() => URL.revokeObjectURL(url), 30000); }
@@ -301,7 +373,10 @@ $('#export').onclick = async () => {
   try {
     notice('Preparando backup com as imagens e anotações…');
     const records = [];
-    for (const { blob, ...item } of await db.all()) records.push({ ...item, image: await toDataUrl(blob) });
+    for (const entry of await db.all()) {
+      const { blob, thumbnail, version, mime, ...item } = entry;
+      records.push({ ...item, image: await toDataUrl(await db.original(entry)) });
+    }
     download(new Blob([JSON.stringify({ app: 'recorte', version: 1, items: records })], { type: 'application/json' }), `${brand.backupPrefix}-backup-${new Date().toISOString().slice(0, 10)}.json`);
     notice('Backup preparado. Guarde o arquivo em um lugar seguro: ele contém seus prints.');
   } catch (error) { handle(error); } finally { lock(false); }
@@ -322,6 +397,10 @@ $('#backup-file').onchange = async event => {
       restored.push({ id, blob, description: record.description || '', tags: record.tags || [], title: record.title, notes: record.notes, text: record.text, category: record.category, filename: record.filename, favorite: record.favorite, createdAt: record.createdAt, ocrStatus: record.ocrStatus === 'error' ? 'error' : 'done' });
     }
     await db.saveMany(restored); await refresh(); notice(`${restored.length} print(s) restaurado(s). Os prints existentes foram mantidos.`);
-  } catch (error) { handle(error); } finally { lock(false); event.target.value = ''; }
+  } catch (error) {
+    if (cloud) await refresh().catch(handle);
+    handle(error);
+  } finally { lock(false); event.target.value = ''; }
 };
-void refresh().catch(handle);
+if (cloud) void syncLibrary(false);
+else void refresh().catch(handle);

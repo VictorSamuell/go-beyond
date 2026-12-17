@@ -1,5 +1,6 @@
 // Preserve o nome do banco: a identidade visual pode mudar sem perder a biblioteca.
 let connection;
+export const original = async item => item.blob;
 export function database() {
   if (!connection) connection = new Promise((resolve, reject) => {
     const request = indexedDB.open('recorte-library', 1);

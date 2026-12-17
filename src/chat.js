@@ -1,4 +1,5 @@
 import './chat.css';
+import { cloud } from './edition.js';
 import { icon } from './icons.js';
 import { localStatus, recognizeDetailed } from './ocr.js';
 
@@ -8,7 +9,7 @@ export function chatPanel() {
     <button type="button" id="show-chat" aria-controls="print-chat" aria-pressed="false">${icon('chat')} Conversar com o print</button>
   </div>
   <section id="print-chat" aria-label="Conversa com o print" hidden>
-    <header><strong>${icon('lock')} Qwen local</strong><button type="button" id="chat-clear" class="text-button" hidden>Limpar conversa</button></header>
+    <header><strong>${icon('lock')} ${cloud?.label ?? 'Qwen local'}</strong><button type="button" id="chat-clear" class="text-button" hidden>Limpar conversa</button></header>
     <div id="chat-welcome">
       <h2>O que você quer saber?</h2>
       <p>Vou usar este print e o texto reconhecido. Confira os detalhes na imagem.</p>
@@ -132,11 +133,12 @@ export function bindChat(dialog, item, lock) {
     question.readOnly = send.hidden = true;
     stop.disabled = stop.hidden = false;
     const pending = message('question', prompt);
-    status.textContent = 'Verificando o Qwen neste PC…';
+    status.textContent = 'Verificando o Qwen…';
     updateLog();
     try {
       const service = await localStatus();
       signal.throwIfAborted();
+      if (cloud && !service?.visionReady) throw new Error('Qwen indisponível. Confira a configuração da Cloud.');
       if (!service) throw new Error('Abra iniciar.cmd para usar o Qwen local e tente novamente.');
       if (!service.supportsChat) throw new Error('Reinicie o Go Beyond pelo iniciar.cmd para ativar a conversa.');
       if (!service.visionReady) throw new Error('Execute instalar-descricao.cmd neste PC e reinicie o app para usar o Qwen.');

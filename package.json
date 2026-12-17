@@ -7,6 +7,8 @@
     "assets": "node scripts/prepare-ocr.mjs",
     "dev": "npm run assets && node scripts/start-local.mjs --dev",
     "start": "node scripts/start-local.mjs",
+    "build:cloud": "vite build --config cloud/vite.config.js --mode cloud",
+    "test:cloud": "node tests/cloud-browser.mjs",
     "build": "npm run assets && vite build",
     "preview": "vite preview --host 127.0.0.1 --port 5180 --strictPort",
     "test": "node --test tests/*.test.mjs",
