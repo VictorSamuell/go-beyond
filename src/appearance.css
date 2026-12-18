@@ -176,8 +176,18 @@
 .dark .search input::placeholder,.dark textarea::placeholder,.dark input::placeholder {color:#9baecc}
 .dark .status.error,.dark .ocr-review {background:#372b29;color:#ffd6ad;border-color:#624a3b}
 .dark .danger-subtle,.dark #sound-message:not(:empty) {color:#ff9baf}
-.dark .favorite.is-favorite {color:#ffc45c}
-.dark .favorite.is-favorite svg {fill:#ffb94955}
+.favorite .icon {transform:rotate(15deg)}
+.favorite.is-favorite {color:#c24992}
+.dark .favorite.is-favorite {color:#ff95ce}
+.favorite.is-favorite .icon {fill:currentColor}
+.foam.beyond-flight {
+  --diameter:clamp(64px,10vw,122px);position:fixed;bottom:calc(-1 * var(--diameter));left:calc(-1 * var(--diameter));
+  z-index:99;pointer-events:none;animation:beyond-cross 1.9s ease-in-out both
+}
+@keyframes beyond-cross {
+  48% {transform:translate(51vw,-55dvh) scale(1.42) rotate(22deg)}
+  100% {transform:translate(calc(100vw + var(--diameter)),calc(-100dvh - var(--diameter))) rotate(55deg)}
+}
 .dark #dropzone {
   background:radial-gradient(ellipse at 85% 126%,#ce649baa,transparent 37%),
     radial-gradient(ellipse at 95% -20%,#7752d6a1,transparent 50%),

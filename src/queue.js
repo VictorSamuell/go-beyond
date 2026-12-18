@@ -1,25 +1,43 @@
 import { icon } from './icons.js';
+import { queueOrb, queueMark, beyond } from './queue-orb.js';
+import { brand } from './brand.js';
+import { cloud } from './edition.js';
 import './queue.css';
+
+const labels={
+  wait:['Preparando arquivos','Na fila'],
+  ocr:['Lendo os textos','Extraindo texto'],
+  vision:['Descrevendo imagens','Qwen · Análise visual'],
+  pause:['Fila pausada','Análise suspensa'],
+  done:['Tudo pronto','Biblioteca atualizada'],
+  canceled:['Fila encerrada','Processamento cancelado'],
+  error:['Confira a fila','Há arquivos com aviso'],
+};
 
 // A single consumer per tab. Pause at a stage boundary, so resuming never
 // repeats an OCR or a paid request. Cancellation also aborts the current call.
-export function createQueue(onActive) {
+export function createQueue(onActive, onFavorite) {
   const panel = document.createElement('aside');
   panel.id = 'processing-queue';
   panel.hidden = true;
   panel.setAttribute('aria-label','Fila de processamento');
   panel.innerHTML = `
     <div class="queue-head">
-      <button id="queue-toggle" type="button" aria-controls="queue-body" aria-expanded="true">
-        <span class="queue-orb"></span><strong role="status"></strong><small></small><span class="queue-fold">⌄</span>
-      </button>
+      <button type="button" class="queue-brand" aria-label="Go Beyond · efeito de bolha">${queueMark}<span>${brand.wordmark}<i>.</i></span></button>
+      <span class="queue-edition">${cloud?'Cloud':'Local'}</span>
+      <button id="queue-toggle" type="button" aria-controls="queue-body" aria-expanded="true"><span aria-hidden="true">⌄</span></button>
       <button id="queue-close" aria-label="Fechar fila" hidden>${icon('close')}</button>
     </div>
-    <progress aria-label="Progresso da fila" max="1" value="0"></progress>
+    ${queueOrb}
+    <div class="queue-summary">
+      <div><strong role="status"></strong><output aria-live="off"></output></div>
+      <progress aria-label="Progresso da fila" max="1" value="0"></progress>
+      <div class="queue-caption"><span></span><small></small></div>
+    </div>
     <div id="queue-body">
       <ol aria-label="Arquivos"></ol>
       <div class="queue-controls">
-        <button id="queue-pause" class="secondary">Pausar</button>
+        <button id="queue-pause" class="primary">Pausar</button>
         <button id="queue-cancel">Cancelar fila</button>
       </div>
       <p>Deixe a aba aberta. Os prints salvos serão mantidos.</p>
@@ -31,25 +49,75 @@ export function createQueue(onActive) {
   let current, paused = false, resume, timer, total = 0, finished = 0, canceled = 0, warnings = 0;
   const pending = [];
   let deferredProgress = 0;
+  const previews = new Map();
+  get('.queue-brand').onclick=beyond;
+
+  function updatePreview(view,item) {
+    const {button,thumb}=view;
+    if (!item) {
+      button.hidden=true;
+      thumb.replaceChildren();
+      if (view.url) URL.revokeObjectURL(view.url);
+      view.url=null;
+      view.item=null;
+      return;
+    }
+    if (view.item===item) return;
+    view.item=item;
+    if (!thumb.firstElementChild) {
+      const image=document.createElement('img');
+      image.alt='';
+      image.loading='lazy';
+      image.decoding='async';
+      image.src=item.thumbnail || (view.url=URL.createObjectURL(item.previewBlob || item.blob));
+      thumb.append(image);
+    }
+    button.hidden=false;
+    button.setAttribute('aria-pressed',String(item.favorite));
+    button.setAttribute('aria-label',(item.favorite?'Remover dos favoritos · ':'Favoritar · ')+item.title);
+  }
+  function link(row,item) {
+    const button=row.querySelector('.queue-star');
+    const view={button,thumb:row.querySelector('.queue-thumb')};
+    const id=item.id;
+    button.onclick=()=>onFavorite(id);
+    previews.set(row,{id,view});
+    updatePreview(view,item);
+  }
+  function sync(items) {
+    if (!previews.size) return;
+    const byId=new Map(items.map(item=>[item.id,item]));
+    for (const {id,view} of previews.values()) updatePreview(view,byId.get(id));
+  }
   function expand(open) {
     get('#queue-body').hidden = !open;
     fold.setAttribute('aria-expanded',String(open));
+    panel.classList.toggle('folded',!open);
     fold.title = open ? 'Minimizar fila' : 'Mostrar fila';
+    fold.setAttribute('aria-label',fold.title);
   }
   function hide() {
     clearTimeout(timer);
     panel.hidden = true;
+    for (const {view} of previews.values()) if (view.url) URL.revokeObjectURL(view.url);
+    previews.clear();
     list.replaceChildren();
   }
   function update() {
     const active = Boolean(current || pending.length);
-    const title = active ? paused ? (resume || !current ? 'Fila pausada' : 'Pausando após esta etapa') : 'Processando' :
-      canceled ? 'Fila encerrada' : warnings ? 'Confira a fila' : 'Tudo pronto';
-    get('strong').textContent = title;
+    const stopped=paused && Boolean(resume || !current);
+    const step=active ? stopped ? 'pause' : current?.phase || 'wait' :
+      warnings ? 'error' : canceled ? 'canceled' : 'done';
+    const [title,caption]=labels[step];
+    panel.dataset.step=step;
+    const status=active && paused && !stopped ? 'Pausando após esta etapa' : title;
+    if (get('strong').textContent!==status) get('strong').textContent=status;
     progress.max = total || 1;
     progress.value = finished + (current?.fraction || 0) + deferredProgress;
     progress.title = Math.floor(progress.position*100)+'%';
-    get('small').textContent = finished+' de '+total+(active?' · '+progress.title:'');
+    get('output').textContent=progress.title;
+    get('.queue-caption span').textContent=step==='ocr' && current.engine ? current.engine : caption;
+    get('.queue-caption small').textContent=finished+' de '+total;
     get('#queue-close').hidden = active;
     get('.queue-controls').hidden = !active;
     panel.classList.toggle('paused',paused);
@@ -61,7 +129,6 @@ export function createQueue(onActive) {
     if (!active) {
       paused = false;
       if (!warnings && !canceled) {
-        expand(false);
         timer = setTimeout(hide,4200);
       }
     }
@@ -74,7 +141,7 @@ export function createQueue(onActive) {
   function finish(job, warning) {
     const stopped = job.controller.signal.aborted;
     job.row.className = stopped ? 'canceled' : warning ? 'warning' : 'done';
-    job.row.querySelector('button').remove();
+    job.row.querySelector('.queue-stop').remove();
     job.detail.textContent = stopped ? 'Cancelado' : warning || job.result || 'Concluído';
     if (stopped) canceled++;
     else {
@@ -112,8 +179,10 @@ export function createQueue(onActive) {
       const signal = job.controller.signal;
       job.row.className = 'running';
       list.scrollTop = Math.max(0,job.row.offsetTop - 10);
-      const stage = (label, fraction) => {
+      const stage = (label, fraction, phase='wait', engine) => {
         if (signal.aborted) return;
+        job.phase=phase;
+        job.engine=engine;
         job.detail.textContent = label;
         if (fraction !== undefined) job.fraction = fraction;
         update();
@@ -122,8 +191,11 @@ export function createQueue(onActive) {
         signal.throwIfAborted();
         if (paused) {
           const wait = new Promise(resolve=>{resume=resolve;});
-          stage('Pausado');
+          const label=job.detail.textContent;
+          job.detail.textContent='Pausado';
+          update();
           await wait;
+          if (!signal.aborted) stage(label,job.fraction,job.phase,job.engine);
         }
         signal.throwIfAborted();
       }
@@ -133,7 +205,7 @@ export function createQueue(onActive) {
       function defer(run) { next = run; }
       let warning;
       try {
-        warning = await job.run({signal,stage,checkpoint,defer,done:message=>{job.result=message;}});
+        warning = await job.run({signal,stage,checkpoint,defer,link:item=>link(job.row,item),done:message=>{job.result=message;}});
       } catch (error) {
         if (!signal.aborted) warning = error.message || 'Não foi possível processar.';
       }
@@ -161,11 +233,12 @@ export function createQueue(onActive) {
     }
     const tasks = entries.map(({name,run,group,cleanup})=>new Promise(resolve=>{
       const row = document.createElement('li');
-      row.innerHTML = `<span class="queue-dot"></span><div><b></b><small>Na fila</small></div><button>${icon('close')}</button>`;
+      row.innerHTML = `<span class="queue-thumb" aria-hidden="true"></span><div><b></b><small>Na fila</small></div>
+        <button class="queue-star" hidden>${icon('star')}</button><button class="queue-stop">${icon('close')}</button>`;
       row.querySelector('b').textContent = name;
       row.title = name;
       const job = {row,run,group,cleanup,resolve,detail:row.querySelector('small'),controller:new AbortController()};
-      const button = row.querySelector('button');
+      const button = row.querySelector('.queue-stop');
       button.setAttribute('aria-label','Cancelar '+name);
       button.onclick = () => cancel(job);
       list.append(row);
@@ -197,5 +270,5 @@ export function createQueue(onActive) {
     for (const job of [...pending]) if (job.group===group) cancel(job);
     if (current?.group===group) cancel(current);
   }
-  return {add,cancelGroup};
+  return {add,cancelGroup,sync};
 }

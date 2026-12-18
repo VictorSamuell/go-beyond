@@ -18,10 +18,10 @@ export async function recognizeDetailed(image, progress = () => {}, options = {}
     const status = await localStatus();
     engine = status?.engines.includes(status.defaultEngine) ? status.defaultEngine : status?.engines.includes('paddleocr') ? 'paddleocr' : 'tesseract';
   }
-  if (engine === 'tesseract') return { ...await recognizeInBrowser(image, progress, options), engine: 'tesseract' };
+  if (engine === 'tesseract') return { ...await recognizeInBrowser(image, message=>progress(message,engine), options), engine: 'tesseract' };
   if (!['paddleocr', 'paddleocr-vl', 'vision'].includes(engine)) throw new Error('Leitor inválido.');
   if (options.chat) progress('O Qwen está lendo o print e preparando a resposta…');
-  else progress(engine === 'vision' ? 'Descrevendo a imagem neste computador. A primeira análise carrega o modelo…' : `${engineLabels[engine]}: lendo no seu computador. A primeira leitura carrega o modelo…`);
+  else progress(engine === 'vision' ? 'Descrevendo a imagem neste computador. A primeira análise carrega o modelo…' : `${engineLabels[engine]}: lendo no seu computador. A primeira leitura carrega o modelo…`, engine);
   const form = new FormData();
   form.append('file', image, 'print.png'); form.append('engine', engine); form.append('rotation', options.rotation || 'auto');
   if (options.chat) form.append('chat', JSON.stringify(options.chat));

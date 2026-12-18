@@ -19,6 +19,7 @@ import { bindLibraryChat } from './library-chat.js';
 import { chatPanel, bindChat } from './chat.js';
 import { visualFields, bindVisualFields } from './vision-ui.js';
 import { createQueue } from './queue.js';
+import { beyond } from './queue-orb.js';
 import { appearance } from './appearance.js';
 
 const icons = { all: icon('library'), favorites: icon('star'), Tecnologia: icon('tech'), Estudos: icon('book'), Receitas: icon('recipe'), Compras: icon('bag'), Ideias: icon('bulb'), Outros: icon('folder') };
@@ -193,6 +194,13 @@ function selectView(key) {
   search.reset();
   render();
 }
+$('.brand').addEventListener('click',event=>{
+  if (event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  selectView('all');
+  window.scrollTo(0,0);
+  beyond();
+});
 function updateBatchAction() {
   const count = pendingDescriptions.length;
   $('#batch-vision').hidden = queueActive || !visionReady || count === 0;
@@ -201,6 +209,7 @@ function updateBatchAction() {
 const analysis = new WeakMap();
 let navigationKey;
 function libraryChanged() {
+  queue.sync(items);
   facts = new Map(items.map(i => {
     if (!analysis.has(i)) analysis.set(i,inspect(i));
     return [i.id,analysis.get(i)];
@@ -309,7 +318,13 @@ const queue = createQueue(active=>{
     skip.hidden = stopPages.hidden = true;
     if (!cloud) void updateReaderState();
   }
-});
+}, toggleFavorite);
+
+async function toggleFavorite(id) {
+  if (busy) return;
+  try {await change(id,current=>({...current,favorite:!current.favorite}));}
+  catch (error) {handle(error);}
+}
 
 async function describe(id, task, isNew) {
   await task.checkpoint();
@@ -341,8 +356,10 @@ async function describePending() {
       skip.onclick=()=>queue.cancelGroup(group);
       notice(`${index+1}/${batch.length} · ${item.filename}`);
       try {
-        task.stage('Descrevendo com Qwen…');
-        if (await describe(item.id,task,false)) saved++;
+        const current=items.find(row=>row.id===item.id);
+        if (current) task.link(current);
+        task.stage('Descrevendo com Qwen…',0,'vision');
+        if (await describe(item.id,{...task,stage:message=>task.stage(message,0,'vision')},false)) saved++;
         else task.done('Já descrito ou removido');
       } finally { skip.hidden=true; }
     },
@@ -402,6 +419,7 @@ async function processPrint(entry, task, batch, capture, progress) {
 
 async function analyzePrint(item,entry,task,batch,capture,progress) {
   const {id,title,blob:file}=item;
+  if (!entry.page) task.link(item);
   const {signal,checkpoint}=task;
   const warnings=entry.page && entry.text?.length>=40000 ? ['Texto limitado a 40 mil caracteres.'] : [];
   const prefix=entry.page ? 'Pág. '+entry.page+' · ' : '';
@@ -412,7 +430,7 @@ async function analyzePrint(item,entry,task,batch,capture,progress) {
     await checkpoint();
     if (!items.some(i=>i.id===id)) {task.done('Removido da biblioteca');return warnings;}
     try {
-      const result=await recognizeDetailed(file,message=>progress(message,1/stages),{engine:batch.engine,signal});
+      const result=await recognizeDetailed(file,(message,engine)=>progress(message,1/stages,'ocr',engineLabels[engine]),{engine:batch.engine,signal});
       signal.throwIfAborted();
       const suggested = result.suggestedTitle || titleFrom(result.needsReview?'':result.text,file.name);
       await change(id,current=>{
@@ -438,7 +456,7 @@ async function analyzePrint(item,entry,task,batch,capture,progress) {
       skip.onclick=()=>batch.skip.abort();
       try {
         const combined=AbortSignal.any([signal,batch.skip.signal]);
-        await describe(id,{signal:combined,checkpoint,stage:message=>progress(message,fraction)},true);
+        await describe(id,{signal:combined,checkpoint,stage:message=>progress(message,fraction,'vision')},true);
       } catch(error) {
         signal.throwIfAborted();
         if (!batch.skip.signal.aborted) {
@@ -483,7 +501,7 @@ async function processFile(file,task,batch,capture,record,grouped) {
   stopPages.disabled=false;
   settings.begin=total=>{count=total;stopPages.hidden=false;};
   settings.checkpoint=task.checkpoint;
-  const progress=(message,part=0)=>stage(`Página ${processed+1}/${count} · ${message}`,(processed+part)/count);
+  const progress=(message,part=0,phase,engine)=>stage(`Página ${processed+1}/${count} · ${message}`,(processed+part)/count,phase,engine);
   try {
     for await (const entry of pdfPages(file,settings,stage,signal)) {
       if (entry.error) warnings.push(entry.error);
@@ -623,11 +641,7 @@ $('#grid').addEventListener('click', async event => {
       return;
     }
     const favorite = event.target.closest('[data-favorite]');
-    if (favorite) {
-      if (busy) return;
-      const item = items.find(item => item.id === favorite.dataset.favorite);
-      await change(item.id,current=>({...current,favorite:!current.favorite}));
-    }
+    if (favorite) await toggleFavorite(favorite.dataset.favorite);
     const open = event.target.closest('[data-open]'); if (open && !busy) openDetail(open.dataset.open);
   } catch (error) { handle(error); }
 });

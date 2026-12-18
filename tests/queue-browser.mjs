@@ -49,11 +49,25 @@ try {
       const filesInput=p.locator('#files'),panel=p.locator('#processing-queue'),pause=p.locator('#queue-pause');
       await filesInput.setInputFiles(files.slice(0,3));
       await waitFor(1);
+      await expect(panel).toHaveAttribute('data-step','ocr');
+      await expect(panel.locator('.queue-caption span')).toHaveText('PaddleOCR');
+      await expect(panel.locator('.gb-spin ellipse')).toHaveCount(15);
+      await expect(panel.locator('.queue-thumb img')).toHaveCount(1);
+      await panel.locator('.queue-brand').click();
+      await expect(p.locator('.beyond-flight')).toHaveCount(1);
+      const star=panel.locator('.queue-star:visible').first();
+      await star.click();
+      await expect(p.locator('.favorite')).toHaveAttribute('aria-pressed','true');
+      await star.click();
+      await expect(p.locator('.favorite')).toHaveAttribute('aria-pressed','false');
       await expect(panel.locator('li')).toHaveCount(3);
       await expect(p.locator('#import')).toBeEnabled();
       await pause.click();
       await complete();
       await expect(panel.locator('strong')).toHaveText('Fila pausada');
+      await expect(panel).toHaveAttribute('data-step','pause');
+      await expect(panel.locator('.gb-rest')).toBeVisible();
+      await expect(panel.locator('.gb-spin')).toHaveCSS('animation-play-state','paused');
       await expect(panel.locator('progress')).toHaveAttribute('max','3');
       assert.ok(await panel.locator('progress').evaluate(el=>el.position>0 && el.position<1));
       await p.locator('#theme-toggle').click();
@@ -72,6 +86,10 @@ try {
       await waitFor(2);
       await complete();
       await waitFor(3);
+      await expect(panel).toHaveAttribute('data-step','vision');
+      await expect(panel.locator('.gb-core')).toBeVisible();
+      await expect(star).toHaveAttribute('aria-pressed','true');
+      await panel.screenshot({path:'test-results/queue-vision-'+engine.name()+'.png'});
       await p.locator('.card-open').last().click();
       await p.locator('#edit [name=notes]').fill('Correção pessoal');
       await complete();
@@ -100,6 +118,7 @@ try {
       await expect.poll(()=>p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
       await p.screenshot({path:'test-results/queue-mobile-'+engine.name()+'.png',animations:'disabled'});
       await p.locator('#queue-cancel').click();
+      await expect(panel).toHaveAttribute('data-step','canceled');
       await expect.poll(()=>canceled).toBe(1);
       await expect(panel).toHaveClass(/finished/);
       await expect(p.locator('.card')).toHaveCount(4);
@@ -112,6 +131,8 @@ try {
       await expect(p.locator('#detail')).toBeHidden();
       await complete();
       await expect(panel).toHaveClass(/finished/);
+      await expect(panel).toHaveAttribute('data-step','done');
+      await expect(panel.locator('.gb-check')).toBeVisible();
       await p.reload();
       await expect(p.locator('.card')).toHaveCount(4);
       assert.equal(calls.length,8);
@@ -131,6 +152,14 @@ try {
       await expect(panel.locator('li.canceled')).toHaveCount(2);
       await expect(p.locator('.card')).toHaveCount(5);
       assert.equal(calls.length,9);
+      await p.emulateMedia({reducedMotion:'reduce'});
+      await filesInput.setInputFiles(broken);
+      await expect(panel).toHaveAttribute('data-step','error');
+      await expect(panel.locator('.gb-error')).toBeVisible();
+      await expect(panel.locator('li.warning')).toContainText('Não foi possível abrir a imagem');
+      await expect(panel.locator('.gb-spin')).toHaveCSS('animation-name','none');
+      await p.locator('.brand').click();
+      await expect(p.locator('.beyond-flight')).toHaveCount(0);
       assert.deepEqual(errors,[]);
       console.log(engine.name(),'OK FIFO, pausa, retomar, adicionar, minimizar, editar, cancelar, excluir.');
     } finally {await browser.close();}
