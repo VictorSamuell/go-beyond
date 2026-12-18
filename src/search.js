@@ -1,4 +1,4 @@
-import { normalize, score } from './library.js';
+import { normalize, compileScore } from './library.js';
 import { price, money, displayDate } from './organize.js';
 
 const filters = {
@@ -15,6 +15,7 @@ export function searchPlan(query, filter = '') {
     max = price(raw);
     return max ? '' : full;
   }).trim();
+  const rank=compileScore(terms);
   const currency = /r\$|\d+,\d\d\b/i.test(terms);
   return (item, info) => {
     if (filter && !filters[filter](item, info)) return 0;
@@ -22,7 +23,7 @@ export function searchPlan(query, filter = '') {
     if (!terms) return 1;
     const extra = [info.document, currency && info.cents && money(info.cents), ...info.days.map(displayDate),
       filters.PDFs(item) && 'PDF', info.wish && info.product].filter(Boolean).join(' ');
-    return score(item, terms, extra);
+    return rank(item, extra);
   };
 }
 
@@ -77,7 +78,7 @@ export function bindSearch(render) {
   input.addEventListener('keydown',keyboard);
   bar.addEventListener('keydown',keyboard);
   return {
-    update, plan:()=>searchPlan(input.value,active),
+    update, filter:()=>active, plan:()=>searchPlan(input.value,active),
     reset(){ active=''; input.value=''; },
   };
 }

@@ -36,7 +36,7 @@ const sections = {
 function row(item, title, description, actions, badge='') {
   const src = item.thumbnail || item.preview;
   return `<article class="tool-row">
-    <button class="tool-open" data-open="${item.id}"><img src="${esc(src)}" alt=""><span>
+    <button class="tool-open" data-open="${item.id}"><img src="${esc(src)}" alt="" loading="lazy" decoding="async"><span>
     ${badge && `<small>${esc(badge)}</small>`}<strong>${esc(title)}</strong><small>${esc(description)}</small></span></button>
     <div class="tool-actions">${actions}</div></article>`;
 }

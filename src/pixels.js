@@ -35,14 +35,19 @@ async function fingerprint(file) {
   return Int16Array.from(v);
 }
 
+const samples = new WeakMap();
 export async function similarities(file, items, progress) {
   const query = await fingerprint(file);
   const scores = new Map();
   let n = 0;
   for (const item of items) {
     try {
-      const image = item.blob || await (await fetch(item.thumbnail)).blob();
-      const sample = await fingerprint(image);
+      let sample=samples.get(item);
+      if (!sample) {
+        const image=item.blob || await (await fetch(item.thumbnail)).blob();
+        sample=await fingerprint(image);
+        samples.set(item,sample);
+      }
       let distance = 0;
       for (let i=0; i<sample.length; i++) distance += (sample[i]-query[i]) ** 2;
       scores.set(item.id, distance);

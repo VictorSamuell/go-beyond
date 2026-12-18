@@ -16,18 +16,31 @@ export function categorize(text) {
 }
 const stopwords = new Set('a o as os um uma uns umas de da do das dos e em no na nos nas para por com que aquele aquela print prints imagem imagens foto fotos sobre me mostra mostrar encontre encontrar meu minha eu quero ver'.split(' '));
 const synonyms = { pc: ['pc', 'computador'], computador: ['computador', 'pc'], receita: ['receita', 'ingredientes'], receitas: ['receita', 'ingredientes'], mangueira: ['mangueira', 'tubo'], mangueiras: ['mangueira', 'tubo'], tubo: ['tubo', 'mangueira'], tubos: ['tubo', 'mangueira'] };
+export function compileScore(query) {
+  const tokens = normalize(query).split(/[^\p{L}\p{N}$]+/u).filter(t => t && !stopwords.has(t))
+    .map(token=>Object.hasOwn(synonyms,token) ? synonyms[token] : [token]);
+  return (item, extra = '') => {
+    if (!tokens.length) return 1;
+    // Each edit replaces its item, so the GC also expires the old index.
+    let indexed = index.get(item);
+    if (!indexed) {
+      const title = normalize(item.title);
+      const content = normalize([item.title, item.text, item.notes, item.description || '', ...(item.tags || []), item.category, item.filename, item.product ?? item.context?.product, ...(item.context?.days || []), item.source, item.qr, item.docType, item.reminder].join(' '));
+      indexed = {title,content};
+      index.set(item,indexed);
+    }
+    const suffix = normalize(extra);
+    let total = 0;
+    for (const variants of tokens) {
+      if (!variants.some(word=>indexed.content.includes(word) || suffix.includes(word))) return 0;
+      total += variants.some(word=>indexed.title.includes(word)) ? 3 : 1;
+    }
+    return total;
+  };
+}
+const index = new WeakMap();
 export function score(item, query, extra = '') {
-  const tokens = normalize(query).split(/[^\p{L}\p{N}$]+/u).filter(t => t && !stopwords.has(t));
-  if (!tokens.length) return 1;
-  const title = normalize(item.title);
-  const content = normalize([item.title, item.text, item.notes, item.description || '', ...(item.tags || []), item.category, item.filename, item.product ?? item.context?.product, ...(item.context?.days || []), item.source, item.qr, item.docType, item.reminder, extra].join(' '));
-  let total = 0;
-  for (const token of tokens) {
-    const variants = synonyms[token] || [token];
-    if (!variants.some(word => content.includes(word))) return 0;
-    total += variants.some(word => title.includes(word)) ? 3 : 1;
-  }
-  return total;
+  return compileScore(query)(item,extra);
 }
 export function titleFrom(text, filename) {
   return text.split('\n').map(line => line.trim()).find(line => line.length >= 4)?.slice(0, 90) || filename.replace(/\.[^.]+$/, '') || 'Novo print';
