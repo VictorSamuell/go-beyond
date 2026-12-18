@@ -37,3 +37,18 @@ test('seleciona até seis fontes, preserva contagens e encontra termos no fim do
     assert.ok(!('blob' in source));
   }
 });
+
+test('chat da biblioteca consulta os campos salvos e prioriza o valor corrigido',()=>{
+  const record={...data[3],context:{kind:'offer',product:'Teclado K10',cents:29990,days:['2030-03-15']},cents:19990};
+  const [source]=retrieve([record],'Quanto custa o teclado?').selected;
+  assert.match(source.passage,/Teclado K10/);
+  assert.match(source.passage,/199,90/);
+  assert.doesNotMatch(source.passage,/299,90/);
+  assert.match(source.passage,/15\/03\/2030/);
+});
+
+test('número da página não inclui certificado em uma consulta de preço do SSD',()=>{
+  const doc={...data[2], title:'Certificado', filename:'certificado - página 1.png'};
+  const result=retrieve([data[0],doc],'Qual o menor preço do SSD 1 TB?');
+  assert.deepEqual(result.selected.map(i=>i.id),[0]);
+});

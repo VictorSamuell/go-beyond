@@ -1,4 +1,5 @@
 import { normalize } from './library.js';
+import { displayDate, inspect, money } from './organize.js';
 
 const ignored = new Set(`a o as os e um uma uns umas de da do das dos em no na nos nas para por com que
 aquele aquela aqueles aquelas print prints imagem imagens foto fotos sobre me mostra mostre mostrar
@@ -50,26 +51,37 @@ export function retrieve(items, question, previous = []) {
     if ((favorites && !item.favorite) || (notes && !item.notes.trim())) continue;
     const prior = previous.indexOf(item.id);
     if (follow && prior < 0) continue;
-    const labels = [item.title, ...(item.tags || []), item.category, item.filename].join(' ');
+    const facts = inspect(item);
+    const details = [
+      (item.product || facts.wish || facts.cents) && facts.product,
+      facts.cents && money(facts.cents),
+      facts.document,
+      facts.days.length && 'Lembrete'+(facts.done?' concluído':'')+' '+facts.days.map(displayDate).join(', '),
+    ].filter(Boolean).join(' · ');
+    const labels = [item.title, details, ...(item.tags || []), item.category, item.filename].join(' ');
     const headline = new Set(words(labels));
     const text = normalize([labels, item.text, item.notes, item.description].join(' '));
     const terms = new Set(words(text));
-    let rank = 0;
+    let rank = 0, matchedWord = false;
     for (const [i, group] of variants.entries()) {
       if (group.some(t => terms.has(t))) {
+        if (/[a-z]/.test(tokens[i])) matchedWord = true;
         rank += 2 + Number(terms.has(tokens[i])) + Number(group.some(t => headline.has(t)));
       }
     }
     const priced = price && currency.test(text);
+    // A page number alone should not make an unrelated PDF a source for a product price.
+    if (price && !follow && !priced && !matchedWord && tokens.some(t => /[a-z]/.test(t))) continue;
     if (!follow && (tokens.length ? !rank : price && !priced)) continue;
     if (follow) rank += 6 - prior;
-    ranked.push({ item, rank: rank + Number(priced) });
+    ranked.push({ item, details, rank: rank + Number(priced) });
   }
   ranked.sort((a, b) => b.rank - a.rank || b.item.createdAt.localeCompare(a.item.createdAt));
-  const selected = ranked.slice(0, 6).map(({item}) => {
+  const selected = ranked.slice(0, 6).map(({item,details}) => {
     const keys = variants.flat();
     const parts = [
       clip(item.title, 120), item.category, item.createdAt.slice(0, 10), item.favorite ? 'Favorito' : '',
+      details && 'Organização salva: ' + clip(details, 210),
       'Arquivo: ' + clip(item.filename, 80),
       item.tags?.length ? 'Etiquetas: ' + excerpt(item.tags.join(', '), keys, false, 110) : '',
       item.notes ? 'Anotações: ' + excerpt(item.notes, keys, price, 210) : '',

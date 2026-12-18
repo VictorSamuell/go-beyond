@@ -16,11 +16,11 @@ export function categorize(text) {
 }
 const stopwords = new Set('a o as os um uma uns umas de da do das dos e em no na nos nas para por com que aquele aquela print prints imagem imagens foto fotos sobre me mostra mostrar encontre encontrar meu minha eu quero ver'.split(' '));
 const synonyms = { pc: ['pc', 'computador'], computador: ['computador', 'pc'], receita: ['receita', 'ingredientes'], receitas: ['receita', 'ingredientes'], mangueira: ['mangueira', 'tubo'], mangueiras: ['mangueira', 'tubo'], tubo: ['tubo', 'mangueira'], tubos: ['tubo', 'mangueira'] };
-export function score(item, query) {
+export function score(item, query, extra = '') {
   const tokens = normalize(query).split(/[^\p{L}\p{N}$]+/u).filter(t => t && !stopwords.has(t));
   if (!tokens.length) return 1;
   const title = normalize(item.title);
-  const content = normalize([item.title, item.text, item.notes, item.description || '', ...(item.tags || []), item.category, item.filename].join(' '));
+  const content = normalize([item.title, item.text, item.notes, item.description || '', ...(item.tags || []), item.category, item.filename, item.product ?? item.context?.product, ...(item.context?.days || []), item.source, item.qr, item.docType, item.reminder, extra].join(' '));
   let total = 0;
   for (const token of tokens) {
     const variants = synonyms[token] || [token];
@@ -39,7 +39,7 @@ export const needsDescription = item => !item.description?.trim();
 
 export function addDescription(item, result, isNew = false) {
   if (!needsDescription(item)) return item;
-  const { description, tags, suggestedTitle, ...vision } = result;
+  const { description, tags, suggestedTitle, context, ...vision } = result;
   if (!description.trim()) throw new Error('A descrição está vazia.');
   const merged = [...(item.tags || [])];
   const known = new Set(merged.map(normalize));
@@ -51,6 +51,7 @@ export function addDescription(item, result, isNew = false) {
     }
   }
   const updated = { ...item, description: description.trim(), tags: merged, vision };
+  if (context) updated.context = context;
   if (isNew && !item.text.trim() && suggestedTitle && item.title === titleFrom('', item.filename)) {
     updated.title = suggestedTitle;
   }

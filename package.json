@@ -17,10 +17,13 @@
   "dependencies": {
     "@tesseract.js-data/eng": "^1.0.0",
     "@tesseract.js-data/por": "^1.0.0",
+    "jsqr": "^1.4.0",
+    "pdfjs-dist": "^6.5.438",
     "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
+    "qrcode-generator": "^1.4.4",
     "vite": "^8.4.2"
   }
 }
