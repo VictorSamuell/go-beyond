@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 import json
+import mimetypes
 import os
 from pathlib import Path
 import re
@@ -175,4 +176,6 @@ async def api(request: Request):
         return JSONResponse({'detail': 'Formato de dados inválido.'}, status_code=400)
 
 
+# Windows can map .mjs to text/plain, which browsers refuse for module workers.
+mimetypes.add_type('text/javascript', '.mjs')
 app.mount('/', StaticFiles(directory=ROOT / 'dist-cloud', html=True), name='site')

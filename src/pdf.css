@@ -1,0 +1,13 @@
+#pdf-select{width:min(720px,94vw);padding:0;border:0;border-radius:16px}
+#pdf-select form{display:grid;grid-template-columns:38% minmax(0,1fr);font-size:13px}
+#pdf-select .pdf-preview{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:linear-gradient(145deg,#d7f3ff,#ede5ff);padding:20px;color:#545479}
+.pdf-preview canvas{max-width:100%;max-height:53vh;box-shadow:0 8px 22px #23245c20}
+#pdf-select section{padding:28px}
+#pdf-select p:not(.eyebrow){font-size:12px;line-height:1.55;color:var(--muted);margin:10px 0 16px;overflow-wrap:anywhere}
+#pdf-select label{font-weight:600;display:block}
+#pdf-select input[name=range]{display:block;border:1px solid #ced6ef;width:100%;padding:10px 12px;border-radius:7px;margin-top:6px;color:var(--ink)}
+#pdf-select .pdf-opt{display:flex;align-items:center;gap:7px;font-weight:500;margin:9px 0}
+#pdf-select input[type=checkbox]{accent-color:var(--purple)}
+#pdf-select .actions{flex-wrap:wrap}
+#pdf-select .pdf-estimate{background:#f4f4ff;padding:10px;border-radius:6px}
+@media(max-width:640px){#pdf-select form{grid-template-columns:100%}#pdf-select .pdf-preview{flex-direction:row;padding:12px}.pdf-preview canvas{max-height:13vh;width:auto}#pdf-select section{padding:20px}}

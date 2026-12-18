@@ -1,3 +1,5 @@
+import { pdfAssets } from '../scripts/pdf-assets.mjs';
+import { localSoundtrack } from '../scripts/local-soundtrack.mjs';
 import { defineConfig } from 'vite';
 import { fileURLToPath } from 'node:url';
 import { copyFileSync } from 'node:fs';
@@ -11,7 +13,7 @@ export default defineConfig({
     { find: /^\.\/db\.js$/, replacement: modulePath('database.js') },
     { find: /^\.\/ocr\.js$/, replacement: modulePath('reader.js') },
   ] },
-  plugins: [{
+  plugins: [localSoundtrack(), pdfAssets(), {
     name: 'cloud-entry',
     transformIndexHtml: {
       order: 'pre',
