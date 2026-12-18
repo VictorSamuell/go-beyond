@@ -143,4 +143,10 @@ A identificação é uma sugestão e pode confundir objetos parecidos, cores ou 
 
 Testes adicionais: `npm.cmd test`, `.venv-ocr\Scripts\python.exe -m unittest backend.test_vision`, `node tests/vision-browser.mjs` (respostas controladas, edição, backup, falhas e cancelamento) e `node tests/vision-local.mjs CAMINHO_DA_IMAGEM "consulta desejada"` (visão real offline, com navegador temporário; exige portas 5180/5182 livres). A preparação pode ser repetida sem internet com `.venv-ocr\Scripts\python.exe -m backend.prepare_vision --offline --image CAMINHO_DA_IMAGEM`.
 
-Durante a importação, **Pular descrição** interrompe a análise visual atual e as que ainda estão na fila. As imagens e os textos já salvos continuam na biblioteca. A primeira importação pode demorar enquanto o computador carrega os dois modelos em sequência.
+Na importação local com PaddleOCR e Qwen, cada grupo de até seis imagens passa primeiro pela leitura de texto e depois pelas descrições, uma tarefa por vez. A primeira descrição pode chegar mais tarde. PDFs mantêm a seleção e o processamento por página. O modo Cloud mantém a ordem por arquivo.
+
+Em navegadores com Web Locks e espaço disponível no IndexedDB, a fila local guarda cópias temporárias de PNG, JPEG e WebP até salvar os originais. Se fechar a aba, reabra o mesmo endereço no mesmo perfil e escolha **Retomar fila** ou **Descartar pendências**. O processamento para com a aba fechada. A retomada ignora etapas concluídas e pode repetir uma etapa interrompida. PDFs, análise manual e Cloud ficam fora da recuperação. Para atualizar pela primeira vez, feche outras abas antigas do app.
+
+A galeria mostra os resultados em blocos de 32 e a busca continua considerando a biblioteca inteira. Novas imagens locais e imagens restauradas com mais de 480 pixels no lado maior ganham uma miniatura. A leitura, os detalhes, o download e o backup usam o original.
+
+Durante a importação, **Pular descrições restantes** interrompe a análise visual atual e as que ainda estão na fila. As imagens e os textos já salvos continuam na biblioteca. A primeira importação pode demorar enquanto o computador carrega os dois modelos em sequência.

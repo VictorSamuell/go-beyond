@@ -1,4 +1,5 @@
 import './beyond.css';
+import { createGallery } from './gallery.js';
 import { bindSearch } from './search.js';
 import { setupSpin } from './spin.js';
 import { tools, toolName, toolIcon, belongs, panel, bindOrganizer, exportDay } from './tools.js';
@@ -54,6 +55,11 @@ app.innerHTML = `
       ${cloud ? '' : `<button id="reader-toggle" aria-controls="reader-options" aria-expanded="false" class="text-button">${icon('settings')} Ajustes do leitor</button>`}
     </section>
     <section id="reader-options" hidden class="reader-bar" aria-label="Leitor de imagens"><label>Leitor<select id="reader-engine"><option value="auto">Automático</option><option value="paddleocr">PaddleOCR</option><option value="paddleocr-vl">PaddleOCR-VL</option><option value="tesseract">Leitor leve (navegador)</option></select></label><span id="reader-state">Verificando os leitores locais…</span><button id="release-reader" class="text-button">Liberar memória da IA</button></section>
+    <div id="recover-imports" hidden><section class="vision-bar">
+      <span>Há prints de uma importação interrompida neste navegador.</span>
+      <button class="secondary" id="recover-resume">Retomar fila</button>
+      <button class="text-button" id="recover-discard">Descartar pendências</button>
+    </section></div>
     <div id="status" class="status" role="status" aria-live="polite" hidden></div>
     <button type="button" id="stop-pages" class="secondary" hidden>Parar após esta página</button>
     <button type="button" id="skip-descriptions" class="secondary" hidden>Pular descrições restantes</button>
@@ -174,10 +180,13 @@ function navigation() {
 }
 function previewUrl(item) {
   if (cloud) return item.thumbnail;
-  const url = URL.createObjectURL(item.blob);
+  const url = URL.createObjectURL(item.previewBlob || item.blob);
   urls.push(url);
   return url;
 }
+const gallery=createGallery($('#grid'),(item,url)=>{
+    return `<article class="card"><button class="card-open" data-open="${item.id}" aria-label="Abrir ${escape(item.title)}"><div class="card-image"><img src="${url}" alt="${escape(item.title)}" loading="lazy" decoding="async"></div><div class="card-body"><span class="tag">${icons[item.category]} ${item.category}</span><h3>${escape(item.title)}</h3><p>${escape((item.notes || item.description || item.text || 'Sem descrição. Abra a imagem para descrevê-la.').slice(0, 110))}</p><small>${new Date(item.createdAt).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' })}${item.ocrStatus === 'error' ? ' · Leitura pendente' : ''}</small></div></button><button class="favorite ${item.favorite ? 'is-favorite' : ''}" data-favorite="${item.id}" aria-label="${item.favorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}" aria-pressed="${item.favorite}">${icon('star')}</button></article>`;
+});
 function selectView(key) {
   if (!busy) $('#status').hidden = true;
   active = key; tab = 'all'; visual = null;
@@ -190,12 +199,17 @@ function updateBatchAction() {
   $('#pending-count').textContent = count === 1 ? '1 print sem descrição' : `${count} prints sem descrição`;
 }
 const analysis = new WeakMap();
-function render() {
+let navigationKey;
+function libraryChanged() {
   facts = new Map(items.map(i => {
     if (!analysis.has(i)) analysis.set(i,inspect(i));
     return [i.id,analysis.get(i)];
   }));
-  navigation();
+  navigationKey=null;
+  render();
+}
+function render() {
+  if (active!==navigationKey) {navigation();navigationKey=active;}
   const tool = tools.includes(active);
   $('main').classList.toggle('tool-view', tool);
   $('#tool-info').hidden = !tool;
@@ -218,6 +232,7 @@ function render() {
   pendingDescriptions = filtered.filter(needsDescription);
   updateBatchAction();
   $('#collection-title').innerHTML = `${active === 'all' ? 'Todos os prints' : active === 'favorites' ? 'Favoritos' : toolName(active) || active} <span>${filtered.length}</span>`;
+  if (tool || !filtered.length) gallery.clear();
   if (tool) {
     $('#grid').innerHTML = panel(active,tab,filtered,facts,previewUrl,items.filter(i=>i.qr===undefined).length);
     return;
@@ -228,19 +243,33 @@ function render() {
     $('#reset-search')?.addEventListener('click', () => { selectView('all'); });
     return;
   }
-  $('#grid').innerHTML = filtered.map(item => {
-    const url = previewUrl(item);
-    return `<article class="card"><button class="card-open" data-open="${item.id}" aria-label="Abrir ${escape(item.title)}"><div class="card-image"><img src="${url}" alt="${escape(item.title)}" loading="lazy"></div><div class="card-body"><span class="tag">${icons[item.category]} ${item.category}</span><h3>${escape(item.title)}</h3><p>${escape((item.notes || item.description || item.text || 'Sem descrição. Abra a imagem para descrevê-la.').slice(0, 110))}</p><small>${new Date(item.createdAt).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' })}${item.ocrStatus === 'error' ? ' · Leitura pendente' : ''}</small></div></button><button class="favorite ${item.favorite ? 'is-favorite' : ''}" data-favorite="${item.id}" aria-label="${item.favorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}" aria-pressed="${item.favorite}">${icon('star')}</button></article>`;
-  }).join('');
+  gallery.show(filtered,JSON.stringify([active,sort,$('#search').value,search.filter(),Boolean(visual)]));
 }
-function refresh() { return write(async()=>{items=await db.all();render();}); }
-async function verifyImage(blob) {
+function refresh() { return write(async()=>{items=await db.all();libraryChanged();}); }
+function checkFile(blob) {
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(blob.type)) throw new Error('Use imagens PNG, JPG ou WebP.');
   if (cloud && blob.size > 3 * 1024 * 1024) throw new Error('A Cloud aceita até 3 MB por imagem.');
   if (blob.size > 20 * 1024 * 1024) throw new Error('Cada imagem pode ter no máximo 20 MB.');
-  const bitmap = await createImageBitmap(blob);
-  const pixels = bitmap.width * bitmap.height; bitmap.close();
-  if (pixels > 40_000_000) throw new Error('Esta imagem é muito grande. Use uma versão com até 40 megapixels.');
+}
+
+async function verifyImage(blob, thumbnail=false) {
+  checkFile(blob);
+  let bitmap;
+  try { bitmap = await createImageBitmap(blob); }
+  catch { throw new Error('Não foi possível abrir a imagem. Confira se o arquivo está íntegro.'); }
+  try {
+    const {width,height}=bitmap;
+    if (width * height > 40_000_000) throw new Error('Esta imagem é muito grande. Use uma versão com até 40 megapixels.');
+    const scale=480/Math.max(width,height);
+    if (!thumbnail || cloud || scale>=1) return;
+    const canvas=document.createElement('canvas');
+    canvas.width=Math.max(1,Math.round(width*scale));
+    canvas.height=Math.max(1,Math.round(height*scale));
+    const context=canvas.getContext('2d');
+    context.imageSmoothingQuality='high';
+    context.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    return await new Promise(resolve=>canvas.toBlob(resolve,'image/webp',0.82));
+  } finally { bitmap.close(); }
 }
 // Only serialize commits, never the time spent waiting for the models. In the
 // Cloud this also chains the versions returned by our own tab's writes.
@@ -257,11 +286,11 @@ function change(id, update) {
     const next = await db.updateExisting(id, update, items[index]);
     if (next) {
       items[index] = next;
-      render();
+      libraryChanged();
     } else if (!cloud) {
       // A concurrent edit or deletion in another tab may have won the transaction.
       items = await db.all();
-      render();
+      libraryChanged();
     }
     return next;
   });
@@ -332,7 +361,7 @@ async function processPrint(entry, task, batch, capture, progress) {
   const warnings=[];
   await checkpoint();
   progress('Preparando original…',0);
-  await verifyImage(file);
+  checkFile(file);
   const id = await digest(file);
   signal.throwIfAborted();
   const exists = items.find(i=>i.id===id);
@@ -344,22 +373,22 @@ async function processPrint(entry, task, batch, capture, progress) {
     task.done('Duplicado ignorado');
     return warnings;
   }
+  const previewBlob = await verifyImage(file,true);
   const text = entry.text || '';
   const read = !text && entry.ocr;
   const prefix = page ? 'Pág. '+page+' · ' : '';
   const title = capture?.title || (prefix+titleFrom(text,file.name)).slice(0,160);
-  const item = {id,blob:file,filename:file.name,title,text,notes:'',category:categorize(text),
+  const item = {id,blob:file,previewBlob,filename:file.name,title,text,notes:'',category:categorize(text),
     favorite:false,createdAt:new Date().toISOString(),qr:await qrText(file),
     // If interrupted, the saved original can be read again from Details.
     ocrStatus:read?'error':'done',ocr:text?{engine:'pdf',needsReview:false}:undefined};
   if (capture) item.source=capture.source;
-  if (page && text.length>=40000) warnings.push('Texto limitado a 40 mil caracteres.');
   const saved = await write(async()=>{
     signal.throwIfAborted();
-    if (items.some(i=>i.id===id) || !await db.insert(item)) return false;
+    if (items.some(i=>i.id===id) || !await db.insert(item,entry.record)) return false;
     items.push(item);
     batch.added++;
-    render();
+    libraryChanged();
     return true;
   });
   if (!saved) {
@@ -368,6 +397,15 @@ async function processPrint(entry, task, batch, capture, progress) {
     task.done('Duplicado ignorado');
     return warnings;
   }
+  return analyzePrint(item,entry,task,batch,capture,progress);
+}
+
+async function analyzePrint(item,entry,task,batch,capture,progress) {
+  const {id,title,blob:file}=item;
+  const {signal,checkpoint}=task;
+  const warnings=entry.page && entry.text?.length>=40000 ? ['Texto limitado a 40 mil caracteres.'] : [];
+  const prefix=entry.page ? 'Pág. '+entry.page+' · ' : '';
+  const read=entry.ocr && item.ocrStatus!=='done';
   const stages=1+Number(read)+Number(entry.vision);
   if (read) {
     progress('Original salvo · Aguardando leitura',1/stages);
@@ -381,7 +419,7 @@ async function processPrint(entry, task, batch, capture, progress) {
         if (signal.aborted || current.ocrStatus==='done') return current;
         return {...current, ocrStatus:'done',ocr:ocrMetadata(result),
           text:current.text || result.text,
-          title:!capture?.title && current.title===title ? (prefix+suggested).slice(0,160) : current.title,
+          title:!capture?.title && !entry.record?.savedId && current.title===title ? (prefix+suggested).slice(0,160) : current.title,
           category:current.category===item.category ? categorize(current.text||result.text) : current.category};
       });
     } catch(error) {
@@ -390,38 +428,52 @@ async function processPrint(entry, task, batch, capture, progress) {
       warnings.push('Leitura pendente · '+error.message);
     }
   }
-  if (entry.vision && !batch.skip.signal.aborted) {
-    const fraction = (stages-1)/stages;
-    progress('Aguardando o Qwen…',fraction);
-    await checkpoint();
-    skip.hidden=false;
-    skip.textContent='Pular descrições restantes';
-    skip.onclick=()=>batch.skip.abort();
-    try {
-      const combined=AbortSignal.any([signal,batch.skip.signal]);
-      await describe(id,{signal:combined,checkpoint,stage:message=>progress(message,fraction)},true);
-    } catch(error) {
-      signal.throwIfAborted();
-      if (!batch.skip.signal.aborted) {
-        batch.failedVision++;
-        warnings.push('Descrição pendente · '+error.message);
-      }
-    } finally { skip.hidden=true; }
+  async function finishPrint() {
+    if (entry.vision && !batch.skip.signal.aborted) {
+      const fraction = (stages-1)/stages;
+      progress('Aguardando o Qwen…',fraction);
+      await checkpoint();
+      skip.hidden=false;
+      skip.textContent='Pular descrições restantes';
+      skip.onclick=()=>batch.skip.abort();
+      try {
+        const combined=AbortSignal.any([signal,batch.skip.signal]);
+        await describe(id,{signal:combined,checkpoint,stage:message=>progress(message,fraction)},true);
+      } catch(error) {
+        signal.throwIfAborted();
+        if (!batch.skip.signal.aborted) {
+          batch.failedVision++;
+          warnings.push('Descrição pendente · '+error.message);
+        }
+      } finally { skip.hidden=true; }
+    }
+    if (!items.some(i=>i.id===id)) task.done('Removido da biblioteca');
+    else if (entry.vision && batch.skip.signal.aborted) task.done('Salvo sem descrição');
+    return warnings;
   }
-  if (!items.some(i=>i.id===id)) task.done('Removido da biblioteca');
-  else if (entry.vision && batch.skip.signal.aborted) task.done('Salvo sem descrição');
-  return warnings;
+  if (entry.grouped && entry.vision && !batch.skip.signal.aborted) {
+    progress('Aguardando o Qwen…',(stages-1)/stages);
+    task.defer(async()=> (await finishPrint()).join(' '));
+    return [];
+  }
+  return finishPrint();
 }
 
-async function processFile(file,task,batch,capture) {
+async function processFile(file,task,batch,capture,record,grouped) {
   const {signal,stage}=task;
   const settings={engine:batch.engine,ocr:batch.ocr,cloud:Boolean(cloud),paid:Boolean(cloud && !cloud.preview)};
-  const pdf=file.type==='application/pdf' || /\.pdf$/i.test(file.name);
+  const pdf=file && isPdf(file);
   const ready=visionReady || ((pdf || batch.auto) && (await localStatus())?.visionReady);
   signal.throwIfAborted();
   settings.ready=Boolean(ready);
   settings.vision=Boolean(ready && batch.auto);
-  if (!pdf) return (await processPrint({file,...settings},task,batch,capture,stage)).join(' ');
+  if (record.savedId) {
+    const saved=items.find(item=>item.id===record.savedId);
+    if (!saved) {task.done('Removido da biblioteca');return;}
+    batch.added++;
+    return (await analyzePrint(saved,{...settings,record,grouped},task,batch,capture,stage)).join(' ');
+  }
+  if (!pdf) return (await processPrint({file,...settings,record,grouped},task,batch,capture,stage)).join(' ');
   stage('Abrindo PDF…');
   const {pdfPages}=await import('./pdf.js');
   signal.throwIfAborted();
@@ -448,16 +500,35 @@ async function processFile(file,task,batch,capture) {
   } finally {stopPages.hidden=true;stopPages.onclick=null;}
 }
 
+const isPdf=file=>file.type==='application/pdf' || /\.pdf$/i.test(file.name);
+
 async function importFiles(files, capture = null) {
   if (!files.length) return;
   if (!queueActive) $('#status').hidden=true;
-  const batch={added:0,duplicates:0,failedOcr:0,failedVision:0,skip:new AbortController(),
-    engine:$('#reader-engine').value,ocr:!cloud || $('#auto-ocr').checked,auto:$('#auto-describe').checked};
-  const results=await queue.add(files.map(file=>({
-    name:file.name,run:task=>processFile(file,task,batch,capture),
-  })));
+  const options={engine:$('#reader-engine').value,ocr:!cloud || $('#auto-ocr').checked,auto:$('#auto-describe').checked};
+  const records=files.map(file=>({name:file.name,file,capture,options,
+    persist:!cloud && !isPdf(file) && /^image\/(png|jpeg|webp)$/.test(file.type) && file.size<=20*1024*1024}));
+  if (cloud) return runImport(records);
+  return db.recovery.start(records,runImport,()=>notice('Sem espaço para recuperar a fila. Mantenha esta aba aberta.',true));
+}
+
+async function runImport(records) {
+  const batch={added:0,duplicates:0,failedOcr:0,failedVision:0,skip:new AbortController(),...records[0].options};
+  let group, size=0;
+  const results=await queue.add(records.map(record=>{
+    const {file,capture,name,key}=record;
+    // Bound the wait for the first full description. A PDF has its own page
+    // selection and checkpoints, so it always starts a new boundary.
+    const grouped=!cloud && batch.auto && batch.engine!=='tesseract' && (!file || !isPdf(file));
+    if (!grouped || !size || size===6) {group={};size=0;}
+    size=grouped ? size+1 : 0;
+    return {
+      name,group,cleanup:key ? ()=>db.recovery.clear(key) : null,
+      run:task=>processFile(file,task,batch,capture,record,grouped),
+    };
+  }));
   const {added,duplicates,failedOcr,failedVision}=batch;
-  const errors=results.flatMap((r,i)=>r.warning?[files[i].name+' · '+r.warning]:[]);
+  const errors=results.flatMap((r,i)=>r.warning?[records[i].name+' · '+r.warning]:[]);
   if (results.some(r=>r.stopped)) errors.push('Processamento cancelado. Os prints já salvos foram mantidos.');
   if (batch.skip.signal.aborted) errors.push('Descrição interrompida. As imagens e os textos já salvos foram mantidos.');
   if (!added && !duplicates && !errors.length) notice('Importação cancelada.');
@@ -548,7 +619,6 @@ $('#grid').addEventListener('click', async event => {
       lock(true);
       try {
         await change(id,current=>({...current,[op]:!inspect(current)[op]}));
-        await refresh();
       } finally {lock(false);}
       return;
     }
@@ -601,7 +671,7 @@ async function openDetail(id) {
         tags:parseTags(fields.get('tags')),category:fields.get('category')};
       const changes={};
       for (const [key,value] of Object.entries(draft)) {
-        if (key==='blob') continue;
+        if (key==='blob' || key==='previewBlob') continue;
         const before = item[key] ?? (key==='tags'?[]:key==='description'?'':undefined);
         if (JSON.stringify(value)!==JSON.stringify(before)) changes[key]=value;
       }
@@ -680,7 +750,7 @@ $('#confirm-delete').addEventListener('close', async () => {
       const entry = items.find(i=>i.id===id);
       if (entry) await db.remove(id,entry.version);
       items=items.filter(i=>i.id!==id);
-      render();
+      libraryChanged();
     });
     $('#detail').close();
     notice('Print excluído.');
@@ -694,7 +764,7 @@ $('#export').onclick = async () => {
     notice('Preparando backup com as imagens e anotações…');
     const records = [];
     for (const entry of await db.all()) {
-      const { blob, thumbnail, version, mime, ...item } = entry;
+      const { blob, previewBlob, thumbnail, version, mime, ...item } = entry;
       records.push({ ...item, image: await toDataUrl(await db.original(entry)) });
     }
     download(new Blob([JSON.stringify({ app: 'recorte', version: 1, items: records })], { type: 'application/json' }), `${brand.backupPrefix}-backup-${new Date().toISOString().slice(0, 10)}.json`);
@@ -710,11 +780,11 @@ $('#backup-file').onchange = async event => {
     const records = validateBackup(JSON.parse(await file.text()));
     const restored = [], known = new Set(items.map(item => item.id));
     for (const record of records) {
-      const blob = await (await fetch(record.image)).blob(); await verifyImage(blob);
+      const blob = await (await fetch(record.image)).blob(); const previewBlob=await verifyImage(blob,true);
       const id = await digest(blob);
       if (known.has(id)) continue;
       known.add(id);
-      restored.push({ id, blob, ...extras(record), qr:record.qr ?? await qrText(blob), description: record.description || '', tags: record.tags || [], title: record.title, notes: record.notes, text: record.text, category: record.category, filename: record.filename, favorite: record.favorite, createdAt: record.createdAt, ocrStatus: record.ocrStatus === 'error' ? 'error' : 'done' });
+      restored.push({ id, blob, previewBlob, ...extras(record), qr:record.qr ?? await qrText(blob), description: record.description || '', tags: record.tags || [], title: record.title, notes: record.notes, text: record.text, category: record.category, filename: record.filename, favorite: record.favorite, createdAt: record.createdAt, ocrStatus: record.ocrStatus === 'error' ? 'error' : 'done' });
     }
     await db.saveMany(restored); await refresh(); notice(`${restored.length} print(s) restaurado(s). Os prints existentes foram mantidos.`);
   } catch (error) {
@@ -722,4 +792,25 @@ $('#backup-file').onchange = async event => {
     handle(error);
   } finally { lock(false); event.target.value = ''; }
 };
-(cloud ? syncLibrary(false) : refresh()).then(() => { clip.dataset.ready = 'true'; }).catch(handle);
+async function offerRecovery() {
+  const ids=await db.recovery.pending();
+  const panel=$('#recover-imports');
+  panel.hidden=!ids.length;
+  if (!ids.length) return;
+  async function choose(resume) {
+    if (busy || panel.hidden) return;
+    if (!resume && !window.confirm('Descartar os arquivos pendentes? Os prints já salvos serão mantidos.')) return;
+    panel.hidden=true;
+    try {
+      if (resume) await refresh();
+      await db.recovery.recover(ids,resume ? runImport : null);
+      await offerRecovery();
+    } catch (error) { panel.hidden=false;handle(error); }
+  }
+  $('#recover-resume').onclick=()=>void choose(true);
+  $('#recover-discard').onclick=()=>void choose(false);
+}
+(cloud ? syncLibrary(false) : refresh()).then(() => {
+  clip.dataset.ready = 'true';
+  if (!cloud) return offerRecovery();
+}).catch(handle);

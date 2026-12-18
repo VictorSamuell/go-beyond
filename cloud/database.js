@@ -1,6 +1,8 @@
 import { request } from './access.js';
 import { digest } from '../src/library.js';
 
+// Never replay a metered request on reload.
+export const recovery = null;
 export async function all() {
   let cursor = '';
   const result = [];

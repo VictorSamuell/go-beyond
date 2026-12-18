@@ -30,6 +30,7 @@ export function createQueue(onActive) {
   const fold = get('#queue-toggle'), pause = get('#queue-pause');
   let current, paused = false, resume, timer, total = 0, finished = 0, canceled = 0, warnings = 0;
   const pending = [];
+  let deferredProgress = 0;
   function expand(open) {
     get('#queue-body').hidden = !open;
     fold.setAttribute('aria-expanded',String(open));
@@ -46,7 +47,7 @@ export function createQueue(onActive) {
       canceled ? 'Fila encerrada' : warnings ? 'Confira a fila' : 'Tudo pronto';
     get('strong').textContent = title;
     progress.max = total || 1;
-    progress.value = finished + (current?.fraction || 0);
+    progress.value = finished + (current?.fraction || 0) + deferredProgress;
     progress.title = Math.floor(progress.position*100)+'%';
     get('small').textContent = finished+' de '+total+(active?' · '+progress.title:'');
     get('#queue-close').hidden = active;
@@ -80,7 +81,11 @@ export function createQueue(onActive) {
       finished++;
       if (warning) warnings++;
     }
-    job.resolve({stopped,warning});
+    const result = {stopped,warning};
+    if (job.cleanup) {
+      job.resolve(job.cleanup().then(()=>result,()=>({...result,warning:'Não foi possível limpar a fila salva.'})));
+      job.cleanup = null;
+    } else job.resolve(result);
     job.run = null;
   }
   function cancel(job) {
@@ -92,6 +97,7 @@ export function createQueue(onActive) {
       const index = pending.indexOf(job);
       if (index < 0) return;
       pending.splice(index,1);
+      deferredProgress -= job.fraction || 0;
       finish(job);
       if (!pending.length && !current) wake();
     }
@@ -102,6 +108,7 @@ export function createQueue(onActive) {
     while (pending.length) {
       if (paused) {update(); return;}
       const job = current = pending.shift();
+      deferredProgress -= job.fraction || 0;
       const signal = job.controller.signal;
       job.row.className = 'running';
       list.scrollTop = Math.max(0,job.row.offsetTop - 10);
@@ -120,14 +127,26 @@ export function createQueue(onActive) {
         }
         signal.throwIfAborted();
       }
-      stage('Preparando…',0);
+      if (!job.deferred) stage('Preparando…',0);
+      let next;
+      // A second stage keeps the same row, signal, progress and completion promise.
+      function defer(run) { next = run; }
       let warning;
       try {
-        warning = await job.run({signal,stage,checkpoint,done:message=>{job.result=message;}});
+        warning = await job.run({signal,stage,checkpoint,defer,done:message=>{job.result=message;}});
       } catch (error) {
         if (!signal.aborted) warning = error.message || 'Não foi possível processar.';
       }
-      finish(job,warning);
+      if (next && !signal.aborted && !warning) {
+        job.run = next;
+        job.deferred = true;
+        job.row.className = '';
+        // Stop at the next group (including PDFs), even if more files arrive.
+        let index = 0;
+        while (index < pending.length && pending[index].group === job.group) index++;
+        pending.splice(index,0,job);
+        deferredProgress += job.fraction || 0;
+      } else finish(job,warning);
       current = null;
     }
     update();
@@ -136,16 +155,16 @@ export function createQueue(onActive) {
     if (!entries.length) return Promise.resolve([]);
     if (!current && !pending.length) {
       hide();
-      total = finished = canceled = warnings = 0;
+      deferredProgress = total = finished = canceled = warnings = 0;
       panel.hidden = false;
       expand(true);
     }
-    const tasks = entries.map(({name,run,group})=>new Promise(resolve=>{
+    const tasks = entries.map(({name,run,group,cleanup})=>new Promise(resolve=>{
       const row = document.createElement('li');
       row.innerHTML = `<span class="queue-dot"></span><div><b></b><small>Na fila</small></div><button>${icon('close')}</button>`;
       row.querySelector('b').textContent = name;
       row.title = name;
-      const job = {row,run,group,resolve,detail:row.querySelector('small'),controller:new AbortController()};
+      const job = {row,run,group,cleanup,resolve,detail:row.querySelector('small'),controller:new AbortController()};
       const button = row.querySelector('button');
       button.setAttribute('aria-label','Cancelar '+name);
       button.onclick = () => cancel(job);
@@ -165,6 +184,7 @@ export function createQueue(onActive) {
     update();
   };
   get('#queue-cancel').onclick = () => {
+    deferredProgress = 0;
     for (const job of pending.splice(0)) {job.controller.abort(); finish(job);}
     paused = false;
     if (current) cancel(current);

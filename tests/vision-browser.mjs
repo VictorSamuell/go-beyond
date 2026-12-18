@@ -77,7 +77,7 @@ try {
   await expect.poll(() => cancelled).toBe(true);
   await expect(page.locator('#status')).toContainText('Descrição interrompida');
   await expect(page.locator('#skip-descriptions')).not.toBeVisible();
-  assert.deepEqual(calls.slice(beforeBatch), ['ocr', 'vision', 'ocr']);
+  assert.deepEqual(calls.slice(beforeBatch), ['ocr', 'ocr', 'vision']);
   await page.reload(); await expect(page.locator('.card')).toHaveCount(3);
   await page.locator('#auto-describe').uncheck(); await page.reload();
   await expect(page.locator('#auto-describe')).not.toBeChecked();
