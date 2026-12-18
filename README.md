@@ -9,6 +9,29 @@ Organizador gratuito de prints com interface em português. Importa PNG, JPG e W
 
 Consulte o [guia da Cloud](CLOUD.md) para testar as contas, transferir dados de forma opcional e preparar a publicação. O restante deste guia descreve a edição Local.
 
+## Capturar no Chrome
+
+1. Com a edição Local ou a prévia Cloud em execução, abra `chrome://extensions` no Chrome. Ative **Modo do desenvolvedor**, clique em **Carregar sem compactação** e escolha a pasta [extension](extension), onde está o arquivo `manifest.json`. Fixe o ícone do Go Beyond. Ao atualizar o código da extensão, use o botão de recarregar dela nessa página.
+2. Numa página HTTP ou HTTPS, clique no ícone ou use **Alt + Shift + G** para capturar a parte visível. Configure o atalho em `chrome://extensions/shortcuts` se estiver em uso. Para pegar uma imagem específica, clique nela com o botão direito e escolha **Salvar imagem no Go Beyond**. Imagens protegidas contra leitura entre sites podem usar o recorte visível como alternativa.
+3. Revise o conteúdo, arraste sobre a prévia para recortar e confira o título e o link. A extensão remove o fragmento e alguns parâmetros de rastreamento e acesso. Ainda pode haver dados privados no endereço. Apague o link se necessário. Selecione o destino e clique em **Salvar no Go Beyond**. Se a Cloud pedir login, entre e volte à aba da captura para concluir.
+4. A extensão usa a aba ativa quando acionada e acesso ao endereço de loopback para entregar ao Go Beyond. Os destinos são o Local em 5180 e a prévia em 5184. Use o mesmo perfil do Chrome para localizar a biblioteca Local. Abra só uma conta Cloud por vez. As preferências de leitura da aba de destino se aplicam. Ative **Extrair texto** na Cloud para detectar preços e datas dentro das imagens. A prévia não publicada não usa AWS.
+
+O Chrome mantém a captura temporariamente em memória durante a revisão. Uma imagem idêntica mantém a origem anterior se já tiver uma. Capturas repetidas não criam cópias. Se o servidor estiver desligado, mantenha a aba de revisão aberta e inicialize o Go Beyond antes de tentar de novo.
+
+[Como carregar uma extensão local no Chrome](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked)
+
+## Organizar a biblioteca
+
+Abra um print e expanda **Organizar** para corrigir sugestões, incluir um link ou preencher dados à mão. As sugestões usam o título, o texto reconhecido, a descrição e as anotações. Todas as edições fazem parte do backup. A análise pode errar e depende da qualidade da transcrição.
+
+- **Compras** reúne a coleção Compras e produtos detectados. O comparador considera um preço em reais por print. Use o mesmo nome de produto para agrupar ofertas da mesma versão e confira o valor à vista. Para ofertas diferentes em uma só tela, faça um recorte por oferta. A comparação considera os preços salvos, sem consultar lojas. A lista de desejos pode ser ajustada individualmente.
+- **Lembretes** agrupa datas associadas a eventos, vencimentos e provas. Datas sem ano usam o ano da captura. É possível escolher uma data manual ou desativar a sugestão. Concluir um print marca todas as suas datas. O botão **Calendário** exporta um arquivo ICS com alarme para o dia anterior. Importe no calendário e confirme se ele aceitou o alerta. O site não envia notificações em segundo plano.
+- **Documentos** reúne certificados, boletos, notas e comprovantes. É uma classificação da biblioteca, sem senha ou criptografia adicional.
+- **Links e QR** reúne origens e endereços HTTP/HTTPS do texto. A leitura local recupera o primeiro QR legível por imagem, com até 2.048 caracteres. Outros conteúdos aparecem como texto. Em prints antigos, use o botão de procurar QR Codes. Na Cloud esse processo baixa originais e sincroniza os resultados. Confira os destinos antes de abrir.
+- **Buscar por imagem** ordena a biblioteca por cor, composição e contornos sem salvar a consulta. Na Cloud usa miniaturas. Para pesquisar pelo significado, use a busca textual com as descrições do Qwen.
+
+Para os testes de navegador, rode os builds das duas edições, depois `node tests/tools-browser.mjs`, `node tests/extension.mjs` e `npm run test:cloud` em sequência. O teste da extensão usa um perfil temporário do Chromium e chama a lógica de captura da imagem por meio do service worker.
+
 ## Abrir no Windows
 
 Clique duas vezes em `iniciar.cmd` nesta pasta e acesse **http://127.0.0.1:5180**. O iniciador abre o app e o serviço de leitura local. Mantenha o terminal aberto; **Ctrl+C**, fechar o terminal ou executar **parar.cmd** encerra os leitores junto com o aplicativo. Fechar somente a aba do navegador não encerra o servidor. Nada foi adicionado à inicialização do Windows.

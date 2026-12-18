@@ -1,0 +1,15 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Salvar captura · Go Beyond</title><link rel="stylesheet" href="review.css"></head>
+<body><header><img src="icon.png" alt="">go beyond<span>.</span></header>
+<main><section><h1>Confira a captura</h1><p id="hint">Arraste sobre a imagem para recortar ou salve a captura inteira.</p>
+<div class="stage"><div class="canvas"><canvas></canvas><div id="box" hidden></div></div></div>
+<button id="reset">Usar imagem inteira</button><small id="size"></small></section>
+<form><h2>Salvar na biblioteca</h2>
+<label>Título<input id="title" maxlength="160" required></label>
+<label>Link de origem<input id="source" type="url" maxlength="2048"></label>
+<label>Destino<select id="dest"><option value="5180">Go Beyond Local</option><option value="5184">Cloud · prévia neste PC</option></select></label>
+<p id="help">Inicie a edição escolhida. Confira o link e remova dados privados antes de salvar. A leitura segue as opções da biblioteca.</p>
+<button id="save" disabled>Salvar no Go Beyond →</button>
+<p id="status" role="status"></p>
+<button type="button" id="close">Fechar</button></form></main><script src="review.js"></script></body></html>
