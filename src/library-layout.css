@@ -1,0 +1,95 @@
+/* Library layout */
+#app [hidden]{display:none!important}
+.sidebar{padding-top:23px}
+.workspace{margin:22px 0 14px;padding-block:10px}
+.nav-item{font-size:13px}
+.nav-label{font-size:11px;color:#657797}
+.topbar{height:66px}
+.topbar #open-library-chat{color:#5146c9;background:#fff;border:1px solid #dad9fc}
+.topbar #open-library-chat:hover{background:#f0efff}
+#dropzone{margin:18px 0 0;min-height:230px;border-radius:16px}
+#dropzone.dragging{outline:3px dashed var(--purple);outline-offset:-5px}
+#dropzone .hero-copy{width:65%;padding:26px 32px}
+#dropzone .eyebrow{margin:0 0 13px;color:#545793}
+#dropzone h1{font-size:clamp(34px,3.1vw,46px);letter-spacing:-.055em;margin-bottom:20px}
+#dropzone .spin-orb{--diameter:clamp(155px,16vw,200px);left:69%}
+#dropzone .glints{width:min(31vw,390px);left:69%}
+#dropzone .foam-near{--diameter:clamp(30px,4vw,54px);left:35%;top:15%}
+#dropzone .foam-drop{left:47%;bottom:15%}
+.import-line{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+#import{pointer-events:auto;background:linear-gradient(115deg,#5347e2,#675bfb);border-radius:9px;box-shadow:0 4px 12px #5248cb25;font-size:13px}
+#import:hover{filter:brightness(.94)}
+.import-hint{font-size:12px;line-height:1.65;color:#455d7b}
+.import-hint small{display:block;font-size:10px;color:#536888}
+.vision-bar{margin:0;background:none;padding:14px 2px;gap:12px;border:0;border-radius:0;border-bottom:1px solid var(--border)}
+.vision-bar label{cursor:pointer;gap:7px}
+.vision-bar input{margin:0}
+.vision-bar #vision-state{font-size:12px;line-height:1.5}
+#reader-toggle{display:flex;align-items:center;gap:7px;white-space:nowrap;color:#5149bc;font-size:12px;padding:4px}
+#reader-toggle .icon{width:16px;height:16px}
+#reader-toggle[aria-expanded=true]{color:var(--ink)}
+#reader-options{margin:0 0 4px;border-top:0;border-radius:0 0 10px 10px}
+#reader-options>span,#reader-options .text-button{font-size:12px}
+main .collection{padding-top:22px}
+.collection-heading h2{font-size:21px}
+.collection .search-line{margin:14px 0 19px}
+.search-line .search,.search-line .secondary{border-radius:10px;min-height:46px;color:#344b71}
+.search-line .search input{font-size:14px;min-width:0}
+.search-line .search input::placeholder{color:#7585a0}
+.search-line .search:focus-within{box-shadow:0 0 0 3px #635bff1a}
+.search-line .search .icon{color:#6156dc}
+.card,.empty{border-radius:12px}
+.card-body{padding:14px}
+.card p{font-size:12px}
+@media(min-width:761px) and (max-height:850px){
+  .sidebar{padding-block:16px}
+  .workspace{display:none}
+  .sidebar>.nav-label{margin-top:22px}
+  .sidebar .nav-label{margin-bottom:7px}
+  .sidebar .nav-item{padding-block:7px}
+  .sidebar .privacy-note{padding:10px}
+}
+@media(max-width:1090px){
+  #dropzone .hero-copy{padding:22px}
+  .import-line{gap:9px;flex-direction:column;align-items:flex-start}
+  .vision-bar #vision-state{order:3;flex-basis:100%}
+  #reader-toggle{margin-left:auto}
+  .vision-bar{gap:6px 12px}
+}
+@media(max-width:760px){
+  .sidebar{padding:13px 16px 10px}
+  #navigation{margin-top:10px;scrollbar-width:thin}
+  .sidebar .nav-item{font-size:12px}
+  .sidebar .sidebar-bottom{padding-top:0}
+  .backup-actions{padding:0}
+  .topbar{height:53px}
+  main{padding:0 16px}
+  #dropzone{margin-top:10px;min-height:0}
+  #dropzone .hero-copy{padding:20px 16px;width:100%}
+  #dropzone h1{font-size:clamp(25px,6.6vw,34px);margin-bottom:16px}
+  #dropzone .eyebrow{font-size:8px;margin-bottom:10px}
+  #dropzone .spin-orb{--diameter:clamp(80px,24vw,139px);left:76%;top:53%}
+  #dropzone .glints{width:47vw;left:76%;top:53%}
+  #dropzone .foam-near{left:60%;top:10%;--diameter:24px}
+  #dropzone .foam-far{top:82%;right:10%}
+  #import{font-size:12px;padding:11px 12px}
+  .import-hint{font-size:0}
+  .import-hint kbd{display:none}
+  .import-hint small{font-size:10px}
+  .vision-bar{padding:10px 0}
+  .vision-bar #vision-state{font-size:11px}
+  .vision-bar label,#reader-toggle{font-size:11px}
+  main .collection{padding-top:16px}
+  .collection-heading h2{font-size:18px}
+  .search-line .search input{font-size:13px}
+  .search-line .search kbd{display:none}
+  .collection .search-line{margin:10px 0 14px}
+}
+@media(max-width:385px){
+  .import-hint small{max-width:165px;text-wrap:balance}
+  #import{font-size:11px}
+  .search-line .search input{font-size:12px}
+  #dropzone .spin-orb,#dropzone .glints{top:58%;left:79%}
+  #dropzone h1{font-size:23px}
+  #reader-toggle{margin-left:0}
+}

@@ -1,4 +1,4 @@
-import { chromium, expect } from '@playwright/test';
+import { chromium, firefox, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
@@ -18,7 +18,7 @@ try {
     await wait(200);
   }
   assert.equal(proc.exitCode,null);
-  browser = await chromium.launch();
+  browser = await (process.env.GB_BROWSER === 'firefox' ? firefox : chromium).launch();
   const errors = [];
   async function session(email, register) {
     const page = await browser.newPage({viewport:{width:1360,height:880}});
@@ -42,6 +42,15 @@ try {
   }
   const first = await session('ana',true), second = await session('ana',false);
   const other = await session('bia',true);
+  if (await first.locator('#spin-audio').getAttribute('src')) {
+    const audio = first.locator('#spin-audio');
+    await audio.evaluate(el=>{el.muted=true;});
+    await first.locator('.spin-orb').click();
+    await expect.poll(()=>audio.evaluate(el=>el.loop && !el.paused && el.duration>0 && el.currentTime>0)).toBe(true);
+    console.log('Cloud preview MP3',await audio.evaluate(el=>el.duration));
+    await first.locator('.spin-orb').click();
+    await expect.poll(()=>audio.evaluate(el=>el.paused)).toBe(true);
+  }
   const img = await first.evaluate(()=>{const c=document.createElement('canvas');c.width=700;c.height=400;
     const ctx=c.getContext('2d');ctx.fillStyle='#fbf6ff';ctx.fillRect(0,0,700,400);
     ctx.fillStyle='#4937cb';ctx.font='bold 40px Arial';ctx.fillText('SSD 1 TB',80,150);ctx.fillText('R$ 299,00',80,225);
@@ -62,6 +71,12 @@ try {
   await first.locator('.card-open').click();
   await second.locator('.card-open').click();
   await expect(second.locator('#detail')).toBeVisible();
+  await first.locator('.organizer summary').click();
+  await first.locator('[name=source]').fill('https://loja.example.org/teste');
+  await first.locator('[name=amount]').fill('299,00');
+  await first.locator('[name=product]').fill('SSD 1 TB');
+  await first.locator('[name=dateMode]').selectOption('manual');
+  await first.locator('[name=reminder]').fill('2030-10-15');
   await first.locator('[name=notes]').fill('Memória do projeto');
   await first.locator('#edit [type=submit]').click();
   await expect(first.locator('#detail')).toBeHidden();
@@ -99,6 +114,34 @@ try {
   await expect(first.locator('.card')).toHaveCount(0);
   await first.locator('#backup-file').setInputFiles(await file.path());
   await expect(first.locator('.favorite')).toHaveAttribute('aria-pressed','true');
+  await first.locator('[data-category=shopping]').click();
+  await expect(first.locator('.tool-row')).toContainText('299,00');
+  await first.locator('[data-category=links]').click();
+  await expect(first.locator('.tool-row a')).toHaveAttribute('href','https://loja.example.org/teste');
+  await first.locator('[data-category=reminders]').click();
+  await expect(first.locator('.tool-row')).toContainText('15/10/2030');
+  // Simulate only the paid analysis. PDF rendering and cross-session persistence use the preview API.
+  const writer = await chromium.launch();
+  let pdf;
+  try {
+    const sheet = await writer.newPage();
+    await sheet.setContent('<h1>Oferta especial</h1><p>R$ 199,90</p>');
+    pdf = await sheet.pdf();
+  } finally { await writer.close(); }
+  await first.route('**/api/cloud',route=>{
+    const req=route.request().postDataJSON();
+    if (req.op!=='ai') return route.fallback();
+    assert.equal(req.mode,'describe');
+    return route.fulfill({json:{description:'Periférico',tags:[],context:{kind:'offer',product:'Teclado K10',cents:19990,days:[]}}});
+  });
+  await first.locator('#files').setInputFiles({name:'loja.pdf',mimeType:'application/pdf',buffer:pdf});
+  await expect(first.locator('#pdf-select')).toBeVisible({timeout:10000});
+  await first.locator('#pdf-select [name=vision]').check();
+  await first.locator('#pdf-select .primary').click();
+  await expect(first.locator('#processing-queue')).toHaveClass(/finished/,{timeout:30000});
+  await second.locator('#sync').click();
+  await second.locator('[data-category=shopping]').click();
+  await expect(second.locator('.tool-row').filter({hasText:'Teclado K10'})).toContainText('199,90');
   await first.locator('#logout').click();
   await expect(first.locator('#access-form')).toBeVisible();
   assert.deepEqual(errors,[]);

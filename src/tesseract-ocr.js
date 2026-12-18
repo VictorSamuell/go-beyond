@@ -6,12 +6,15 @@ let worker;
 let rejectWorkerError;
 let inUse = false;
 export async function recognizeDetailed(image, progress = () => {}, options = {}) {
+  options.signal?.throwIfAborted();
   if (inUse) throw new Error('Aguarde a leitura atual terminar.');
   inUse = true;
   let timer, bitmap, current = worker;
   let cancelled = false;
   let passes = 0;
   const failure = new Promise((_, reject) => { rejectWorkerError = reject; });
+  const abort = () => rejectWorkerError?.(new DOMException('Leitura cancelada.', 'AbortError'));
+  options.signal?.addEventListener('abort',abort,{once:true});
   const check = () => { if (cancelled) throw new Error('Leitura cancelada.'); };
   try {
     return await Promise.race([
@@ -74,6 +77,7 @@ export async function recognizeDetailed(image, progress = () => {}, options = {}
     if (worker === current) worker = undefined;
     throw error;
   } finally {
+    options.signal?.removeEventListener('abort',abort);
     clearTimeout(timer); bitmap?.close(); rejectWorkerError = undefined; inUse = false;
   }
 }

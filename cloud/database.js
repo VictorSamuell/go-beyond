@@ -56,6 +56,7 @@ export async function save(item) {
   const result = await request(payload);
   Object.assign(item, result);
 }
+export async function insert(item) { await save(item); return true; }
 export async function updateExisting(id, update, snapshot) {
   if (id !== snapshot.id) throw new Error('Print incorreto.');
   const next = update(snapshot);

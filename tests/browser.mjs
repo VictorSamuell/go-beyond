@@ -1,11 +1,11 @@
-import { chromium, expect } from '@playwright/test';
+import { chromium, firefox, expect } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 const appUrl = process.env.APP_URL || 'http://127.0.0.1:5180/';
 
 await mkdir('test-results', { recursive: true });
-const browser = await chromium.launch();
+const browser = await (process.env.GB_BROWSER === 'firefox' ? firefox : chromium).launch();
 const context = await browser.newContext({ viewport: { width: 1440, height: 1100 }, acceptDownloads: true });
 const external = [], errors = [];
 await context.route('**/*', route => {

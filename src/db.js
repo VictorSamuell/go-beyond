@@ -21,6 +21,19 @@ async function transaction(mode, operation) {
 }
 export const all = () => transaction('readonly', store => store.getAll());
 export const save = item => transaction('readwrite', store => store.put(item));
+// A second tab may have imported the same image since the last refresh.
+export async function insert(item) {
+  let inserted = false;
+  await transaction('readwrite', store => {
+    const request=store.getKey(item.id);
+    request.onsuccess=()=>{
+      if (request.result !== undefined) return;
+      store.add(item);
+      inserted=true;
+    };
+  });
+  return inserted;
+}
 // Read and write in one transaction so a slow analysis cannot undo edits or deletions in another tab.
 export async function updateExisting(id, update) {
   let saved;

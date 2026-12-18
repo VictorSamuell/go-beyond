@@ -4,19 +4,22 @@ import { icon } from './icons.js';
 import { localStatus, askLibrary } from './ocr.js';
 import { retrieve } from './retrieve.js';
 
-export function bindLibraryChat({ getItems, openPrint, lock }) {
+export function bindLibraryChat({ getItems, openPrint }) {
   const dialog = document.querySelector('#library-chat');
-  document.querySelector('#open-library-chat').onclick = () => {
+  const launcher = document.querySelector('#open-library-chat');
+  let sync;
+  launcher.onclick = () => {
+    if (dialog.open) { dialog.close(); return; }
     const count = getItems().length;
     dialog.innerHTML = `
-      <header><strong>${icon('chat')} Conversar com a biblioteca</strong>
+      <header><strong><span class="chat-sigil" aria-hidden="true">✦</span> Assistente da biblioteca</strong>
         <button class="text-button" id="lib-clear" hidden>Limpar</button>
         <button class="close" aria-label="Fechar conversa">${icon('close')}</button>
       </header>
       <div id="lib-intro">
-        <div class="lib-mark">${icon('library')}</div>
-        <h2>${count ? 'O que você quer descobrir?' : 'Sua biblioteca está vazia'}</h2>
-        <p>${count ? 'Pesquiso em todos os prints e levo até 6 trechos ao Qwen. Abra as fontes para conferir.' : 'Adicione um print à biblioteca para começar a conversar.'}</p>
+        <div class="lib-mark" aria-hidden="true">✦</div>
+        <h2></h2>
+        <p></p>
         <div id="lib-examples" ${count ? '' : 'hidden'}>
           <button>Resuma meus prints recentes</button>
           <button>Compare os preços das peças de PC</button>
@@ -30,10 +33,18 @@ export function bindLibraryChat({ getItems, openPrint, lock }) {
         <button type="submit" class="primary" aria-label="Perguntar ao Qwen">${icon('send')}</button>
         <button type="button" id="lib-stop" class="secondary" hidden>Cancelar</button>
       </form>
-      <footer>${icon('lock')} ${cloud?.label ?? 'Qwen local'} · ${count} ${count === 1 ? 'print' : 'prints'} · A conversa é apagada ao fechar.</footer>`;
+      <footer>${icon('lock')} ${cloud?.label ?? 'Qwen local'} · <span id="lib-count"></span> · A conversa é apagada ao fechar.</footer>`;
     const get = selector => dialog.querySelector(selector);
     const log = get('#lib-log'), status = get('#lib-status'), form = get('form');
     const input = get('textarea'), clear = get('#lib-clear'), stop = get('#lib-stop');
+    sync = () => {
+      const n = getItems().length;
+      get('#lib-count').textContent = n + (n === 1 ? ' print' : ' prints');
+      get('#lib-intro h2').textContent = n ? 'O que vamos descobrir?' : 'Sua biblioteca está vazia';
+      get('#lib-intro p').textContent = n ? 'O Qwen consulta até seis trechos da sua biblioteca por pergunta. Confira os originais nas fontes.' : 'Adicione um print ou PDF para começar a conversar.';
+      get('#lib-examples').hidden = form.hidden = !n;
+    };
+    sync();
     const history = [];
     let previous = [], controller;
 
@@ -74,7 +85,11 @@ export function bindLibraryChat({ getItems, openPrint, lock }) {
     get('.close').onclick = () => dialog.close();
     dialog.oncancel = event => { if (controller) event.preventDefault(); };
     dialog.onclose = () => {
+      if (dialog.open) return;
       controller?.abort();
+      sync = undefined;
+      launcher.setAttribute('aria-expanded','false');
+      document.documentElement.classList.remove('chat-side');
       dialog.replaceChildren();
       dialog.oncancel = dialog.onclose = null;
     };
@@ -114,7 +129,6 @@ export function bindLibraryChat({ getItems, openPrint, lock }) {
       }
       controller = new AbortController();
       const { signal } = controller;
-      lock(true);
       const buttons = dialog.querySelectorAll('button:not(#lib-stop)');
       buttons.forEach(button => { button.disabled = true; });
       input.readOnly = get('[type=submit]').hidden = true;
@@ -150,14 +164,23 @@ export function bindLibraryChat({ getItems, openPrint, lock }) {
         status.textContent = signal.aborted ? 'Resposta cancelada. Você pode reenviar a pergunta.' : error.message;
       } finally {
         controller = undefined;
-        lock(false);
         buttons.forEach(button => { button.disabled = false; });
         input.readOnly = get('[type=submit]').hidden = false;
         stop.hidden = true;
         input.focus({ preventScroll: true });
       }
     };
-    dialog.showModal();
-    if (count) input.focus();
+    launcher.setAttribute('aria-expanded','true');
+    if (matchMedia('(min-width: 1100px)').matches) {
+      document.documentElement.classList.add('chat-side');
+      dialog.show();
+    } else dialog.showModal();
+    if (count) input.focus({preventScroll:true});
   };
+  document.addEventListener('keydown',event=>{
+    if (event.key==='Escape' && dialog.open && !event.defaultPrevented &&
+        !document.querySelector('dialog:modal') && !dialog.querySelector('.close').disabled &&
+        !event.target.closest('input[type=search]')) dialog.close();
+  });
+  return () => { if (dialog.open) sync?.(); };
 }

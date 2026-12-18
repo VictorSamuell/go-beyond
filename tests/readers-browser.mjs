@@ -43,6 +43,9 @@ try {
   await expect(page.locator('#compare-readers')).toBeEnabled();
   await expect(page.locator('#edit [name=text]')).toHaveValue('Certificado paddleocr-vl');
   await page.locator('#detail .close').click();
+  await expect(page.locator('#reader-options')).toBeHidden();
+  await page.locator('#reader-toggle').click();
+  await expect(page.locator('#reader-options')).toBeVisible();
   await page.locator('#release-reader').click(); assert.equal(released, true);
   await page.locator('#reader-engine').selectOption('paddleocr-vl'); await page.reload();
   await expect(page.locator('#reader-engine')).toHaveValue('paddleocr-vl');
