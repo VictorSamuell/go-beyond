@@ -1,4 +1,5 @@
 """Lambda handler for an HTTP API protected by a Cognito JWT authorizer."""
+from backend.context_fields import DESCRIPTION_PROMPT, extract_context
 import os
 import time
 import boto3
@@ -82,7 +83,7 @@ class AwsStore:
     def status(self, user):
         counter = self.table.get_item(Key={'pk': user, 'sk': 'usage#' + self.month},
                                       ConsistentRead=True).get('Item', {})
-        return {'used': int(counter.get('calls', 0)), 'limit': LIMIT, 'ready': LIMIT > 0 and TOTAL_LIMIT > 0}
+        return {'profileId': user, 'used': int(counter.get('calls', 0)), 'limit': LIMIT, 'ready': LIMIT > 0 and TOTAL_LIMIT > 0}
 
     def reserve(self, user):
         actions = []
@@ -124,8 +125,7 @@ def invoke(store, user, data):
     elif mode == 'ocr':
         prompt = 'Transcreva apenas o texto visível, na língua original. Se não houver texto, retorne [VAZIO].'
     else:
-        prompt = ('Descreva a cena em português. Responda só JSON com description (uma frase), '
-                  'tags (lista de até 12 termos) e title (título curto). Não invente detalhes.')
+        prompt = DESCRIPTION_PROMPT
     blocks.append({'text': prompt})
     messages.append({'role': 'user', 'content': blocks})
     client = boto3.client('bedrock-runtime', config=Config(connect_timeout=2, read_timeout=22,
@@ -148,7 +148,7 @@ def invoke(store, user, data):
             raise Problem(502, 'O modelo não retornou uma descrição válida.') from exc
         return {'engine': 'vision', 'description': desc[:2000],
                 'tags': [t.strip()[:60] for t in tags if isinstance(t, str) and t.strip()][:12],
-                'suggestedTitle': str(obj.get('title', ''))[:100]}
+                'suggestedTitle': str(obj.get('title', ''))[:100], 'context': extract_context(obj)}
     if mode == 'ocr':
         return {'engine': 'vision', 'text': '' if output == '[VAZIO]' else output, 'needsReview': True}
     return {'answer': output, 'truncated': response.get('stopReason') == 'max_tokens'}

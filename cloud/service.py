@@ -68,6 +68,51 @@ def record(data):
     check(isinstance(tags, list) and len(tags) <= 12)
     meta['tags'] = [string(t, 60) for t in tags]
     meta['ocrStatus'] = 'error' if data.get('ocrStatus') == 'error' else 'done'
+    for field, limit in [('source', 2048), ('qr', 2048), ('product', 120), ('docType', 32), ('reminder', 10)]:
+        if field in data:
+            meta[field] = string(data[field], limit)
+    if meta.get('source'):
+        check(re.fullmatch(r'https?://[^/\\@\s?#]+(?:[/?#][^\s\\]*)?', meta['source'], re.I), 'Origem inválida.')
+    check(meta.get('docType', '') in ('', 'Certificado', 'Nota fiscal', 'Comprovante', 'Boleto', 'Outro documento'))
+    if meta.get('reminder'):
+        check(re.fullmatch(r'20\d\d-\d\d-\d\d', meta['reminder']))
+        try:
+            datetime.fromisoformat(meta['reminder'])
+        except ValueError as exc:
+            raise Problem(400, 'Data inválida.') from exc
+    for flag in ('wish', 'done'):
+        if flag in data:
+            check(isinstance(data[flag], bool))
+            meta[flag] = data[flag]
+    if 'cents' in data:
+        cents = data['cents']
+        check(cents is None or (type(cents) is int and 0 < cents <= 9999999999))
+        meta['cents'] = cents
+    if 'context' in data:
+        raw = data['context']
+        check(isinstance(raw, dict))
+        fields = {}
+        if 'kind' in raw:
+            check(raw['kind'] in ('offer', 'event', 'document', 'other'))
+            fields['kind'] = raw['kind']
+        if 'product' in raw:
+            fields['product'] = string(raw['product'], 120, True)
+        if 'cents' in raw:
+            check(type(raw['cents']) is int and 0 < raw['cents'] <= 9999999999)
+            fields['cents'] = raw['cents']
+        if 'docType' in raw:
+            check(raw['docType'] in ('Certificado', 'Nota fiscal', 'Comprovante', 'Boleto', 'Outro documento'))
+            fields['docType'] = raw['docType']
+        if 'days' in raw:
+            check(isinstance(raw['days'], list) and len(raw['days']) <= 24)
+            for day in raw['days']:
+                check(re.fullmatch(r'20\d\d-\d\d', string(day, 10)))
+                try:
+                    datetime.fromisoformat(day)
+                except ValueError as exc:
+                    raise Problem(400, 'Data sugerida inválida.') from exc
+            fields['days'] = raw['days']
+        meta['context'] = fields
     preview = string(data.get('thumbnail'), 30000, True)
     check(preview.startswith('data:image/jpeg;base64,'))
     check(image(preview.split(',', 1)[1], 22500)[1] == 'jpeg')

@@ -19,7 +19,9 @@ def package(settings=None):
     OUTPUT.mkdir(parents=True, exist_ok=True)
     shared = (HERE / 'service.py').read_text(encoding='utf-8')
     handler = (HERE / 'aws_handler.py').read_text(encoding='utf-8')
-    code = shared + '\n' + handler.replace('from .service import Problem, library, ai_request, check', '')
+    fields = (ROOT / 'backend' / 'context_fields.py').read_text(encoding='utf-8')
+    handler = handler.replace('from backend.context_fields import DESCRIPTION_PROMPT, extract_context', '')
+    code = fields + '\n' + shared + '\n' + handler.replace('from .service import Problem, library, ai_request, check', '')
     compile(code, 'index.py', 'exec')
     template = (HERE / 'stack.yaml.in').read_text(encoding='utf-8')
     template = template.replace('          # INSERT_HANDLER', textwrap.indent(code, ' ' * 10))
@@ -28,8 +30,8 @@ def package(settings=None):
     STACK.write_text(template, encoding='utf-8', newline='\n')
     with ZipFile(SITE, 'w', ZIP_DEFLATED) as bundle:
         dist = ROOT / 'dist-cloud'
-        for file in [dist / 'index.html', dist / 'favicon.svg', *sorted((dist / 'assets').iterdir())]:
-            if file.is_file() and file.suffix in ('.html', '.js', '.css', '.svg'):
+        for file in [dist / 'index.html', dist / 'favicon.svg', *sorted((dist / 'assets').rglob('*'))]:
+            if file.is_file() and (file.suffix in ('.html', '.js', '.mjs', '.css', '.svg', '.wasm', '.icc', '.bcmap', '.ttf', '.pfb') or file.name.startswith('LICENSE')):
                 bundle.write(file, file.relative_to(dist).as_posix())
         if settings:
             bundle.writestr('cloud-config.json', json.dumps(settings))
